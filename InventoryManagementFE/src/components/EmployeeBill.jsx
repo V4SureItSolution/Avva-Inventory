@@ -1,62 +1,34 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  Box,
-  Container,
-  Typography,
-  Paper,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Chip,
-  IconButton,
-  TextField,
-  InputAdornment,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
-  Grid,
-  Card,
-  CardContent,
-  CircularProgress,
-  Alert,
-  Button,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Tooltip,
-  Pagination,
-  Stack,
-  useTheme,
-  alpha
-} from '@mui/material';
-import {
-  Refresh as RefreshIcon,
-  Search as SearchIcon,
-  Visibility as ViewIcon,
-  Receipt as ReceiptIcon,
-  TrendingUp as TrendingUpIcon,
-  AttachMoney as MoneyIcon,
-  People as PeopleIcon,
-  ShoppingCart as CartIcon,
-  Print as PrintIcon,
-  Download as DownloadIcon,
-  AccessTime as TimeIcon
-} from '@mui/icons-material';
-import { DatePicker } from '@mui/x-date-pickers/DatePicker';
-import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
-import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
-import axios from 'axios';
+  Receipt,
+  TrendingUp,
+  IndianRupee,
+  Users,
+  Search,
+  RefreshCw,
+  Eye,
+  Printer,
+  FileSpreadsheet,
+  FileText,
+  Clock,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  AlertTriangle,
+  Car,
+  User,
+  Phone,
+  CreditCard,
+  Wallet,
+  Building2,
+  RotateCcw
+} from 'lucide-react';
 import * as XLSX from 'xlsx';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import api from '../utils/api';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
-
-const RecentBills = () => {
-  const theme = useTheme();
+const EmployeeBill = () => {
   const [bills, setBills] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -64,641 +36,1574 @@ const RecentBills = () => {
   const [customerTypeFilter, setCustomerTypeFilter] = useState('all');
   const [paymentMethodFilter, setPaymentMethodFilter] = useState('all');
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('all');
-  const [startDate, setStartDate] = useState(null);
-  const [endDate, setEndDate] = useState(null);
+  const [timeFilter, setTimeFilter] = useState('48h'); // '48h', 'today', 'week', 'all', 'custom'
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalBills, setTotalBills] = useState(0);
   const [selectedBill, setSelectedBill] = useState(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const [stats, setStats] = useState({
-    totalSales: 0,
-    billCount: 0,
-    averageBill: 0,
-    uniqueCustomers: 0
-  });
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState(new Date());
+  const refreshTimerRef = useRef(null);
 
-  const rowsPerPage = 20;
+  const rowsPerPage = 15;
 
-  // Calculate last 48 hours date range
-  const getLast48HoursRange = useCallback(() => {
+  // Calculate date range based on timeFilter
+  const getDateRange = useCallback(() => {
     const now = new Date();
-    const fortyEightHoursAgo = new Date(now.getTime() - 48 * 60 * 60 * 1000);
-    return {
-      start_date: fortyEightHoursAgo.toISOString(),
-      end_date: now.toISOString()
-    };
-  }, []);
+    if (timeFilter === '48h') {
+      const fortyEightHoursAgo = new Date(now.getTime() - 48 * 60 * 60 * 1000);
+      return {
+        start_date: fortyEightHoursAgo.toISOString(),
+        end_date: now.toISOString()
+      };
+    } else if (timeFilter === 'today') {
+      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
+      return {
+        start_date: startOfDay.toISOString(),
+        end_date: now.toISOString()
+      };
+    } else if (timeFilter === 'week') {
+      const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      return {
+        start_date: sevenDaysAgo.toISOString(),
+        end_date: now.toISOString()
+      };
+    } else if (timeFilter === 'custom' && startDate && endDate) {
+      return {
+        start_date: new Date(startDate).toISOString(),
+        end_date: new Date(`${endDate}T23:59:59`).toISOString()
+      };
+    }
+    return {};
+  }, [timeFilter, startDate, endDate]);
 
-  // Fetch bills from last 48 hours
+  // Fetch bills from backend
   const fetchBills = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
-      
-      const dateRange = getLast48HoursRange();
-      let url = `${API_BASE_URL}/api/billing/bills?page=${page}&per_page=${rowsPerPage}`;
-      
-      // Add date filters for last 48 hours
-      url += `&start_date=${dateRange.start_date}&end_date=${dateRange.end_date}`;
-      
-      // Add other filters
-      if (searchTerm) {
-        url += `&customer=${encodeURIComponent(searchTerm)}`;
+
+      const dateRange = getDateRange();
+      let url = `/billing/bills?page=${page}&per_page=${rowsPerPage}&_t=${Date.now()}`;
+
+      if (dateRange.start_date) {
+        url += `&start_date=${encodeURIComponent(dateRange.start_date)}`;
+      }
+      if (dateRange.end_date) {
+        url += `&end_date=${encodeURIComponent(dateRange.end_date)}`;
+      }
+      if (searchTerm.trim()) {
+        url += `&customer=${encodeURIComponent(searchTerm.trim())}`;
       }
       if (customerTypeFilter !== 'all') {
-        url += `&customer_type=${customerTypeFilter}`;
+        url += `&customer_type=${encodeURIComponent(customerTypeFilter)}`;
       }
       if (paymentMethodFilter !== 'all') {
-        url += `&payment_method=${paymentMethodFilter}`;
+        url += `&payment_method=${encodeURIComponent(paymentMethodFilter)}`;
       }
       if (paymentStatusFilter !== 'all') {
-        url += `&payment_status=${paymentStatusFilter}`;
-      }
-      if (startDate) {
-        url += `&start_date=${startDate.toISOString()}`;
-      }
-      if (endDate) {
-        url += `&end_date=${endDate.toISOString()}`;
+        url += `&payment_status=${encodeURIComponent(paymentStatusFilter)}`;
       }
 
-      const response = await axios.get(url);
-      
+      const response = await api.get(url);
+
       if (response.data && response.data.bills) {
         setBills(response.data.bills);
         setTotalPages(response.data.pages || 1);
         setTotalBills(response.data.total || 0);
-        calculateStats(response.data.bills);
       } else {
         setBills([]);
         setTotalPages(1);
         setTotalBills(0);
       }
+      setLastUpdated(new Date());
     } catch (err) {
       console.error('Error fetching bills:', err);
-      setError(err.response?.data?.error || 'Failed to fetch bills');
+      setError(err.response?.data?.error || 'Failed to fetch sales bills');
       setBills([]);
     } finally {
       setLoading(false);
     }
-  }, [page, searchTerm, customerTypeFilter, paymentMethodFilter, paymentStatusFilter, startDate, endDate, getLast48HoursRange]);
+  }, [page, searchTerm, customerTypeFilter, paymentMethodFilter, paymentStatusFilter, getDateRange]);
 
-  // Calculate statistics from bills
-  const calculateStats = (billsData) => {
-    const totalSales = billsData.reduce((sum, bill) => sum + bill.total, 0);
-    const billCount = billsData.length;
-    const averageBill = billCount > 0 ? totalSales / billCount : 0;
-    const uniqueCustomers = new Set(billsData.map(bill => bill.customerPhone).filter(phone => phone)).size;
-    
-    setStats({
+  // Compute stats from current bills list
+  const stats = useMemo(() => {
+    const totalSales = bills.reduce((sum, b) => sum + (parseFloat(b.total) || 0), 0);
+    const billCount = totalBills || bills.length;
+    const averageBill = bills.length > 0 ? totalSales / bills.length : 0;
+    const uniqueCustomers = new Set(bills.map(b => b.customerPhone || b.customerName).filter(Boolean)).size;
+    const totalPaid = bills.reduce((sum, b) => sum + (parseFloat(b.paidAmount) || 0), 0);
+    const totalDue = totalSales - totalPaid;
+
+    return {
       totalSales,
       billCount,
       averageBill,
-      uniqueCustomers
-    });
+      uniqueCustomers,
+      totalPaid,
+      totalDue
+    };
+  }, [bills, totalBills]);
+
+  // Auto-refresh interval (every 30s)
+  useEffect(() => {
+    fetchBills();
+
+    let interval;
+    if (autoRefresh) {
+      interval = setInterval(() => {
+        fetchBills();
+      }, 30000);
+    }
+
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [fetchBills, autoRefresh]);
+
+  // Reset to page 1 on filter changes
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, customerTypeFilter, paymentMethodFilter, paymentStatusFilter, timeFilter, startDate, endDate]);
+
+  // Cleanup refresh timer on unmount
+  useEffect(() => {
+    return () => {
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Manual refresh with visible spin feedback
+  const handleManualRefresh = async () => {
+    if (refreshTimerRef.current) {
+      clearTimeout(refreshTimerRef.current);
+    }
+    setRefreshing(true);
+    try {
+      await fetchBills();
+    } finally {
+      refreshTimerRef.current = setTimeout(() => {
+        setRefreshing(false);
+      }, 400);
+    }
   };
 
   // View bill details
   const viewBillDetails = async (billId) => {
     try {
-      const response = await axios.get(`${API_BASE_URL}/api/billing/bills/${billId}`);
+      const response = await api.get(`/billing/bills/${billId}`);
       if (response.data) {
         setSelectedBill(response.data);
         setDialogOpen(true);
       }
     } catch (err) {
       console.error('Error fetching bill details:', err);
-      setError('Failed to fetch bill details');
+      const fallbackBill = bills.find(b => b.id === billId);
+      if (fallbackBill) {
+        setSelectedBill(fallbackBill);
+        setDialogOpen(true);
+      }
     }
   };
 
-  // Print bill
+  // Reset all filters
+  const handleResetFilters = () => {
+    setSearchTerm('');
+    setCustomerTypeFilter('all');
+    setPaymentMethodFilter('all');
+    setPaymentStatusFilter('all');
+    setTimeFilter('48h');
+    setStartDate('');
+    setEndDate('');
+    setPage(1);
+  };
+
+  // Export to Excel
+  const exportToExcel = () => {
+    if (!bills || bills.length === 0) return;
+
+    const exportData = bills.map(bill => ({
+      'Bill Number': bill.billNumber || bill.bill_number,
+      'Customer Name': bill.customerName || bill.customer_name,
+      'Customer Phone': bill.customerPhone || bill.customer_phone || 'N/A',
+      'Customer Type': bill.customerType || bill.customer_type || 'N/A',
+      'Vehicle Number': bill.vehicleNumber || bill.vehicle_number || 'N/A',
+      'Subtotal': bill.subtotal || 0,
+      'Discount': bill.discount || 0,
+      'Tax': bill.tax || 0,
+      'Total Amount': bill.total || 0,
+      'Paid Amount': bill.paidAmount || bill.paid_amount || 0,
+      'Balance Due': ((bill.total || 0) - (bill.paidAmount || bill.paid_amount || 0)).toFixed(2),
+      'Payment Method': (bill.paymentMethod || bill.payment_method || 'CASH').toUpperCase(),
+      'Payment Status': (bill.paymentStatus || bill.payment_status || 'PENDING').toUpperCase(),
+      'Date': bill.createdAt ? new Date(bill.createdAt).toLocaleString() : 'N/A',
+      'Created By': bill.createdByName || bill.created_by || 'System'
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Sales Bills (Emp)');
+    const dateStr = new Date().toISOString().split('T')[0];
+    XLSX.writeFile(wb, `sales_bills_emp_${dateStr}.xlsx`);
+  };
+
+  // Export to PDF
+  const exportToPDF = () => {
+    if (!bills || bills.length === 0) return;
+
+    const doc = new jsPDF('landscape');
+    doc.setFontSize(16);
+    doc.setTextColor(30, 41, 59);
+    doc.text('Sales Bills (Employee Report)', 14, 15);
+    
+    doc.setFontSize(10);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Generated on: ${new Date().toLocaleString()} | Filter: ${timeFilter.toUpperCase()}`, 14, 22);
+
+    const tableColumn = [
+      'Bill #',
+      'Customer',
+      'Phone',
+      'Vehicle',
+      'Total',
+      'Paid',
+      'Balance',
+      'Method',
+      'Status',
+      'Date'
+    ];
+
+    const tableRows = bills.map(bill => [
+      bill.billNumber || bill.bill_number || '-',
+      bill.customerName || bill.customer_name || 'Walk-in',
+      bill.customerPhone || bill.customer_phone || '-',
+      bill.vehicleNumber || bill.vehicle_number || '-',
+      `Rs. ${bill.total || 0}`,
+      `Rs. ${bill.paidAmount || bill.paid_amount || 0}`,
+      `Rs. ${((bill.total || 0) - (bill.paidAmount || bill.paid_amount || 0)).toFixed(2)}`,
+      (bill.paymentMethod || bill.payment_method || 'CASH').toUpperCase(),
+      (bill.paymentStatus || bill.payment_status || 'PENDING').toUpperCase(),
+      bill.createdAt ? new Date(bill.createdAt).toLocaleDateString() : '-'
+    ]);
+
+    autoTable(doc, {
+      startY: 28,
+      head: [tableColumn],
+      body: tableRows,
+      theme: 'grid',
+      headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
+      styles: { fontSize: 8, cellPadding: 3 },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+    });
+
+    const dateStr = new Date().toISOString().split('T')[0];
+    doc.save(`sales_bills_emp_${dateStr}.pdf`);
+  };
+
+  // Print Bill
   const printBill = (bill) => {
+    if (!bill) return;
     const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      alert('Please allow popups to print the bill.');
+      return;
+    }
+
+    const items = bill.items || [];
+    const billNum = bill.billNumber || bill.bill_number || 'N/A';
+    const custName = bill.customerName || bill.customer_name || 'Customer';
+    const custPhone = bill.customerPhone || bill.customer_phone || 'N/A';
+    const dateFormatted = bill.createdAt ? new Date(bill.createdAt).toLocaleString() : new Date().toLocaleString();
+    const subtotal = parseFloat(bill.subtotal || 0).toFixed(2);
+    const discount = parseFloat(bill.discount || 0).toFixed(2);
+    const tax = parseFloat(bill.tax || 0).toFixed(2);
+    const total = parseFloat(bill.total || 0).toFixed(2);
+    const paid = parseFloat(bill.paidAmount || bill.paid_amount || 0).toFixed(2);
+    const balance = (parseFloat(total) - parseFloat(paid)).toFixed(2);
+    const companyName = bill.company?.name || 'Avva Inventory';
+    const companyAddress = bill.company?.address || 'No.71, M.T.H.road (Opp padi post office), Padi, Chennai - 600 050';
+    const companyGst = bill.company?.gst_number || bill.company?.gst || '';
+
     printWindow.document.write(`
+      <!DOCTYPE html>
       <html>
         <head>
-          <title>Bill ${bill.billNumber}</title>
+          <title>Sales Bill - ${billNum}</title>
           <style>
-            body { font-family: Arial, sans-serif; padding: 20px; }
-            .header { text-align: center; margin-bottom: 20px; }
-            .company-name { font-size: 24px; font-weight: bold; }
-            .bill-title { font-size: 18px; margin: 10px 0; }
-            .customer-info { margin: 20px 0; padding: 10px; background: #f5f5f5; }
-            table { width: 100%; border-collapse: collapse; margin: 20px 0; }
-            th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-            th { background-color: #f2f2f2; }
-            .totals { text-align: right; margin-top: 20px; }
-            .footer { text-align: center; margin-top: 30px; font-size: 12px; color: #666; }
+            * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+            body { padding: 30px; color: #1e293b; background: #fff; max-width: 800px; margin: 0 auto; }
+            .header { text-align: center; border-bottom: 2px dashed #cbd5e1; padding-bottom: 20px; margin-bottom: 20px; }
+            .company-name { font-size: 26px; font-weight: 800; color: #0f172a; letter-spacing: 0.5px; }
+            .company-meta { font-size: 13px; color: #64748b; margin-top: 4px; }
+            .bill-badge { display: inline-block; background: #0f172a; color: #fff; padding: 6px 16px; border-radius: 20px; font-weight: 700; font-size: 14px; margin-top: 12px; }
+            .grid-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; background: #f8fafc; padding: 14px 18px; border-radius: 8px; font-size: 13px; border: 1px solid #e2e8f0; }
+            .grid-meta strong { color: #0f172a; }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 24px; font-size: 13px; }
+            th { background: #f1f5f9; color: #334155; font-weight: 700; padding: 10px 12px; text-align: left; border-bottom: 2px solid #cbd5e1; }
+            td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+            .text-right { text-align: right; }
+            .totals-container { margin-left: auto; width: 280px; margin-bottom: 24px; }
+            .totals-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 13px; color: #475569; }
+            .totals-row.grand-total { font-size: 16px; font-weight: 800; color: #0f172a; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; padding: 8px 0; margin-top: 4px; }
+            .footer { text-align: center; font-size: 12px; color: #94a3b8; border-top: 1px dashed #cbd5e1; padding-top: 16px; margin-top: 20px; }
+            @media print {
+              body { padding: 10px; }
+              @page { margin: 15mm; }
+            }
           </style>
         </head>
         <body>
           <div class="header">
-            <div class="company-name">${bill.company?.name || 'Brain Tech'}</div>
-            <div>${bill.company?.address || ''}</div>
-            <div>GST: ${bill.company?.gst || ''}</div>
-            <div class="bill-title">BILL ${bill.billNumber}</div>
+            <div class="company-name">${companyName}</div>
+            <div class="company-meta">${companyAddress}</div>
+            ${companyGst ? `<div class="company-meta">GST: <strong>${companyGst}</strong></div>` : ''}
+            <div class="bill-badge">INVOICE: ${billNum}</div>
           </div>
-          
-          <div class="customer-info">
-            <strong>Customer:</strong> ${bill.customerName}<br/>
-            <strong>Phone:</strong> ${bill.customerPhone || 'N/A'}<br/>
-            <strong>Date:</strong> ${new Date(bill.createdAt).toLocaleString()}
+
+          <div class="grid-meta">
+            <div>
+              <p><strong>Customer:</strong> ${custName}</p>
+              <p><strong>Phone:</strong> ${custPhone}</p>
+              ${bill.customerType ? `<p><strong>Type:</strong> ${bill.customerType.toUpperCase()}</p>` : ''}
+            </div>
+            <div style="text-align: right;">
+              <p><strong>Date & Time:</strong> ${dateFormatted}</p>
+              ${bill.vehicleNumber ? `<p><strong>Vehicle No:</strong> ${bill.vehicleNumber}</p>` : ''}
+              <p><strong>Status:</strong> ${(bill.paymentStatus || 'PENDING').toUpperCase()}</p>
+            </div>
           </div>
-          
+
           <table>
             <thead>
-              <tr><th>Product</th><th>Model</th><th>Qty</th><th>Price</th><th>Total</th></tr>
+              <tr>
+                <th style="width: 40px;">#</th>
+                <th>Item Description</th>
+                <th>Model</th>
+                <th class="text-right">Qty</th>
+                <th class="text-right">Unit Price</th>
+                <th class="text-right">Total</th>
+              </tr>
             </thead>
             <tbody>
-              ${bill.items.map(item => `
+              ${items.length > 0 ? items.map((item, idx) => `
                 <tr>
-                  <td>${item.product_name}</td>
-                  <td>${item.product_model || '-'}</td>
-                  <td>${item.quantity}</td>
-                  <td>₹${item.sell_price}</td>
-                  <td>₹${item.total}</td>
+                  <td>${idx + 1}</td>
+                  <td><strong>${item.product_name || item.name || 'Product'}</strong></td>
+                  <td>${item.product_model || item.model || '-'}</td>
+                  <td class="text-right">${item.quantity || 1}</td>
+                  <td class="text-right">&#8377;${parseFloat(item.sell_price || item.price || 0).toFixed(2)}</td>
+                  <td class="text-right"><strong>&#8377;${parseFloat(item.total || 0).toFixed(2)}</strong></td>
                 </tr>
-              `).join('')}
+              `).join('') : `
+                <tr><td colspan="6" style="text-align:center; padding: 20px; color:#94a3b8;">No item details recorded</td></tr>
+              `}
             </tbody>
           </table>
-          
-          <div class="totals">
-            <div>Subtotal: ₹${bill.subtotal}</div>
-            <div>Discount: ₹${bill.discount}</div>
-            <div>Tax: ₹${bill.tax}</div>
-            <div><strong>Total: ₹${bill.total}</strong></div>
-            <div>Paid: ₹${bill.paidAmount}</div>
-            <div>Balance: ₹${(bill.total - bill.paidAmount).toFixed(2)}</div>
+
+          <div class="totals-container">
+            <div class="totals-row">
+              <span>Subtotal:</span>
+              <span>&#8377;${subtotal}</span>
+            </div>
+            ${parseFloat(discount) > 0 ? `
+              <div class="totals-row" style="color: #10b981;">
+                <span>Discount:</span>
+                <span>-&#8377;${discount}</span>
+              </div>
+            ` : ''}
+            ${parseFloat(tax) > 0 ? `
+              <div class="totals-row">
+                <span>Tax:</span>
+                <span>+&#8377;${tax}</span>
+              </div>
+            ` : ''}
+            <div class="totals-row grand-total">
+              <span>Grand Total:</span>
+              <span>&#8377;${total}</span>
+            </div>
+            <div class="totals-row">
+              <span>Amount Paid:</span>
+              <span style="color: #10b981; font-weight: 600;">&#8377;${paid}</span>
+            </div>
+            <div class="totals-row">
+              <span>Balance Due:</span>
+              <span style="color: ${parseFloat(balance) > 0 ? '#ef4444' : '#10b981'}; font-weight: 700;">&#8377;${balance}</span>
+            </div>
           </div>
-          
+
           <div class="footer">
-            Thank you for your business!<br/>
-            This is a computer generated bill
+            <p>Thank you for your business!</p>
+            <p>This is a computer generated invoice and does not require a physical signature.</p>
           </div>
         </body>
       </html>
     `);
     printWindow.document.close();
-    printWindow.print();
+    printWindow.focus();
+    setTimeout(() => {
+      printWindow.print();
+    }, 400);
   };
 
-  // Export to Excel
-  const exportToExcel = () => {
-    const exportData = bills.map(bill => ({
-      'Bill Number': bill.billNumber,
-      'Customer Name': bill.customerName,
-      'Customer Phone': bill.customerPhone,
-      'Customer Type': bill.customerType,
-      'Vehicle Number': bill.vehicleNumber || 'N/A',
-      'Subtotal': bill.subtotal,
-      'Discount': bill.discount,
-      'Tax': bill.tax,
-      'Total': bill.total,
-      'Paid Amount': bill.paidAmount,
-      'Payment Method': bill.paymentMethod,
-      'Payment Status': bill.paymentStatus,
-      'Date': new Date(bill.createdAt).toLocaleString(),
-      'Created By': bill.createdByName || 'System'
-    }));
-    
-    const ws = XLSX.utils.json_to_sheet(exportData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Last 48 Hours Bills');
-    XLSX.writeFile(wb, `bills_last_48h_${new Date().toISOString().split('T')[0]}.xlsx`);
+  // Helper for Payment Status badge styling
+  const renderStatusBadge = (status) => {
+    const s = (status || 'pending').toLowerCase();
+    let bg = 'rgba(239, 68, 68, 0.15)';
+    let color = '#f87171';
+    let border = 'rgba(239, 68, 68, 0.3)';
+    let text = 'Pending';
+
+    if (s === 'paid') {
+      bg = 'rgba(16, 185, 129, 0.15)';
+      color = '#34d399';
+      border = 'rgba(16, 185, 129, 0.3)';
+      text = 'Paid';
+    } else if (s === 'partial') {
+      bg = 'rgba(245, 158, 11, 0.15)';
+      color = '#fbbf24';
+      border = 'rgba(245, 158, 11, 0.3)';
+      text = 'Partial';
+    }
+
+    return (
+      <span style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '4px',
+        padding: '3px 10px',
+        borderRadius: '9999px',
+        fontSize: '11px',
+        fontWeight: '700',
+        textTransform: 'uppercase',
+        letterSpacing: '0.5px',
+        backgroundColor: bg,
+        color: color,
+        border: `1px solid ${border}`,
+      }}>
+        <span style={{
+          width: '6px',
+          height: '6px',
+          borderRadius: '50%',
+          backgroundColor: color,
+        }} />
+        {text}
+      </span>
+    );
   };
 
-  // Auto refresh every 30 seconds
-  useEffect(() => {
-    fetchBills();
-    
-    let interval;
-    if (autoRefresh) {
-      interval = setInterval(() => {
-        fetchBills();
-      }, 30000); // Refresh every 30 seconds
-    }
-    
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [fetchBills, autoRefresh]);
+  // Helper for Payment Method badge styling
+  const renderMethodBadge = (method) => {
+    const m = (method || 'cash').toLowerCase();
+    let icon = <Wallet size={12} />;
+    let label = 'Cash';
 
-  // Reset to page 1 when filters change
-  useEffect(() => {
-    setPage(1);
-  }, [searchTerm, customerTypeFilter, paymentMethodFilter, paymentStatusFilter, startDate, endDate]);
-
-  // Get status chip color
-  const getPaymentStatusColor = (status) => {
-    switch (status) {
-      case 'paid': return 'success';
-      case 'partial': return 'warning';
-      case 'pending': return 'error';
-      default: return 'default';
+    if (m === 'card') {
+      icon = <CreditCard size={12} />;
+      label = 'Card';
+    } else if (m === 'upi') {
+      icon = <IndianRupee size={12} />;
+      label = 'UPI';
+    } else if (m === 'cheque') {
+      icon = <Building2 size={12} />;
+      label = 'Cheque';
     }
+
+    return (
+      <span style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '6px',
+        padding: '3px 9px',
+        borderRadius: '6px',
+        fontSize: '11px',
+        fontWeight: '600',
+        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+        color: '#cbd5e1',
+        border: '1px solid rgba(255, 255, 255, 0.12)',
+      }}>
+        {icon}
+        {label}
+      </span>
+    );
+  };
+
+  const styles = {
+    container: {
+      padding: '24px',
+      color: '#f8fafc',
+      fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+      maxWidth: '1500px',
+      margin: '0 auto',
+    },
+    header: {
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: '24px',
+      flexWrap: 'wrap',
+      gap: '16px',
+    },
+    titleSection: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '14px',
+    },
+    titleIconWrap: {
+      width: '52px',
+      height: '52px',
+      borderRadius: '14px',
+      background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.2), rgba(37, 99, 235, 0.1))',
+      border: '1px solid rgba(59, 130, 246, 0.3)',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      color: '#60a5fa',
+      boxShadow: '0 8px 16px rgba(0, 0, 0, 0.25)',
+    },
+    title: {
+      fontSize: '26px',
+      fontWeight: '800',
+      color: '#f8fafc',
+      letterSpacing: '-0.02em',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '10px',
+      margin: 0,
+    },
+    subtitle: {
+      color: '#94a3b8',
+      fontSize: '13px',
+      marginTop: '4px',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+    },
+    badgeLive: {
+      background: 'rgba(16, 185, 129, 0.15)',
+      color: '#34d399',
+      border: '1px solid rgba(16, 185, 129, 0.3)',
+      padding: '2px 8px',
+      borderRadius: '20px',
+      fontSize: '11px',
+      fontWeight: '600',
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '5px',
+    },
+    actionGroup: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '10px',
+      flexWrap: 'wrap',
+    },
+    btn: {
+      padding: '9px 14px',
+      borderRadius: '8px',
+      fontWeight: '600',
+      fontSize: '13px',
+      border: 'none',
+      cursor: 'pointer',
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '8px',
+      transition: 'all 0.2s ease',
+      outline: 'none',
+    },
+    btnPrimary: {
+      background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)',
+      color: '#ffffff',
+      boxShadow: '0 4px 12px rgba(59, 130, 246, 0.3)',
+    },
+    btnSecondary: {
+      background: '#1e293b',
+      color: '#e2e8f0',
+      border: '1px solid #334155',
+    },
+    btnExcel: {
+      background: '#1e293b',
+      color: '#34d399',
+      border: '1px solid rgba(52, 211, 153, 0.3)',
+    },
+    btnPdf: {
+      background: '#1e293b',
+      color: '#f87171',
+      border: '1px solid rgba(248, 113, 113, 0.3)',
+    },
+    statsGrid: {
+      display: 'grid',
+      gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+      gap: '16px',
+      marginBottom: '24px',
+    },
+    statCard: {
+      background: 'linear-gradient(145deg, #1e293b, #0f172a)',
+      border: '1px solid #334155',
+      borderRadius: '14px',
+      padding: '18px 20px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      boxShadow: '0 10px 25px rgba(0, 0, 0, 0.25)',
+      position: 'relative',
+      overflow: 'hidden',
+    },
+    statIconWrap: (color, bg) => ({
+      width: '46px',
+      height: '46px',
+      borderRadius: '12px',
+      background: bg,
+      border: `1px solid ${color}`,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      color: color,
+    }),
+    statLabel: {
+      fontSize: '12px',
+      fontWeight: '600',
+      color: '#94a3b8',
+      textTransform: 'uppercase',
+      letterSpacing: '0.5px',
+      marginBottom: '4px',
+    },
+    statValue: {
+      fontSize: '22px',
+      fontWeight: '800',
+      color: '#f8fafc',
+    },
+    filterCard: {
+      background: 'linear-gradient(145deg, #1e293b, #0f172a)',
+      borderRadius: '14px',
+      border: '1px solid #334155',
+      padding: '18px 20px',
+      marginBottom: '20px',
+      boxShadow: '0 8px 20px rgba(0, 0, 0, 0.2)',
+    },
+    filterRowTop: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: '12px',
+      marginBottom: '16px',
+    },
+    timeFilters: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '6px',
+      flexWrap: 'wrap',
+    },
+    timePill: (active) => ({
+      padding: '6px 12px',
+      borderRadius: '8px',
+      fontSize: '12px',
+      fontWeight: '600',
+      border: active ? '1px solid #3b82f6' : '1px solid #334155',
+      background: active ? 'rgba(59, 130, 246, 0.2)' : '#0f172a',
+      color: active ? '#60a5fa' : '#94a3b8',
+      cursor: 'pointer',
+      transition: 'all 0.2s ease',
+    }),
+    filterGrid: {
+      display: 'grid',
+      gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+      gap: '12px',
+      alignItems: 'center',
+    },
+    inputWrapper: {
+      position: 'relative',
+      width: '100%',
+    },
+    inputIcon: {
+      position: 'absolute',
+      left: '12px',
+      top: '50%',
+      transform: 'translateY(-50%)',
+      color: '#64748b',
+    },
+    input: {
+      width: '100%',
+      padding: '9px 12px 9px 36px',
+      background: '#0f172a',
+      color: '#f8fafc',
+      border: '1px solid #334155',
+      borderRadius: '8px',
+      fontSize: '13px',
+      outline: 'none',
+      boxSizing: 'border-box',
+    },
+    select: {
+      width: '100%',
+      padding: '9px 12px',
+      background: '#0f172a',
+      color: '#f8fafc',
+      border: '1px solid #334155',
+      borderRadius: '8px',
+      fontSize: '13px',
+      outline: 'none',
+      cursor: 'pointer',
+      boxSizing: 'border-box',
+    },
+    dateInput: {
+      width: '100%',
+      padding: '8px 12px',
+      background: '#0f172a',
+      color: '#f8fafc',
+      border: '1px solid #334155',
+      borderRadius: '8px',
+      fontSize: '12px',
+      outline: 'none',
+      boxSizing: 'border-box',
+    },
+    tableContainer: {
+      background: 'linear-gradient(145deg, #1e293b, #0f172a)',
+      borderRadius: '14px',
+      border: '1px solid #334155',
+      overflow: 'hidden',
+      boxShadow: '0 12px 30px rgba(0, 0, 0, 0.3)',
+      marginBottom: '20px',
+    },
+    table: {
+      width: '100%',
+      borderCollapse: 'collapse',
+      fontSize: '13px',
+      textAlign: 'left',
+    },
+    th: {
+      padding: '12px 16px',
+      background: '#0f172a',
+      color: '#94a3b8',
+      fontSize: '11px',
+      fontWeight: '700',
+      textTransform: 'uppercase',
+      letterSpacing: '0.6px',
+      borderBottom: '1px solid #334155',
+      whiteSpace: 'nowrap',
+    },
+    tr: {
+      borderBottom: '1px solid #1e293b',
+      transition: 'background-color 0.15s ease',
+      cursor: 'pointer',
+    },
+    td: {
+      padding: '13px 16px',
+      color: '#f1f5f9',
+      verticalAlign: 'middle',
+    },
+    actionBtn: {
+      width: '32px',
+      height: '32px',
+      borderRadius: '6px',
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      border: '1px solid #334155',
+      background: '#0f172a',
+      color: '#cbd5e1',
+      cursor: 'pointer',
+      transition: 'all 0.15s ease',
+      marginRight: '6px',
+    },
+    pagination: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      padding: '12px 18px',
+      borderTop: '1px solid #334155',
+      background: '#0f172a',
+      flexWrap: 'wrap',
+      gap: '10px',
+    },
+    modalOverlay: {
+      position: 'fixed',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: 'rgba(0, 0, 0, 0.8)',
+      backdropFilter: 'blur(6px)',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      zIndex: 9999,
+      padding: '20px',
+    },
+    modalContent: {
+      background: 'linear-gradient(145deg, #1e293b, #0f172a)',
+      borderRadius: '16px',
+      border: '1px solid #334155',
+      width: '100%',
+      maxWidth: '820px',
+      maxHeight: '90vh',
+      overflowY: 'auto',
+      boxShadow: '0 25px 60px rgba(0, 0, 0, 0.6)',
+      color: '#f8fafc',
+    },
+    modalHeader: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      padding: '20px 24px',
+      borderBottom: '1px solid #334155',
+      background: 'rgba(15, 23, 42, 0.6)',
+    },
+    modalBody: {
+      padding: '24px',
+    },
+    modalFooter: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      gap: '12px',
+      padding: '16px 24px',
+      borderTop: '1px solid #334155',
+      background: 'rgba(15, 23, 42, 0.6)',
+    },
   };
 
   return (
-    <LocalizationProvider dateAdapter={AdapterDateFns}>
-      <Container maxWidth="xl" sx={{ py: 3 }}>
-        {/* Header */}
-        <Paper sx={{ p: 3, mb: 3, background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.secondary.main} 100%)`, color: 'white' }}>
-          <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap">
-            <Box>
-              <Typography variant="h4" gutterBottom display="flex" alignItems="center" gap={1}>
-                <TimeIcon /> Recent Bills - Last 48 Hours
-              </Typography>
-              <Typography variant="body2" sx={{ opacity: 0.9 }}>
-                Showing bills from the last 48 hours • Auto-refreshes every 30 seconds
-              </Typography>
-            </Box>
-            <Box display="flex" gap={1}>
-              <Tooltip title="Refresh">
-                <IconButton onClick={fetchBills} sx={{ color: 'white', bgcolor: alpha(theme.palette.common.white, 0.2), '&:hover': { bgcolor: alpha(theme.palette.common.white, 0.3) } }}>
-                  <RefreshIcon />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Export to Excel">
-                <IconButton onClick={exportToExcel} sx={{ color: 'white', bgcolor: alpha(theme.palette.common.white, 0.2), '&:hover': { bgcolor: alpha(theme.palette.common.white, 0.3) } }}>
-                  <DownloadIcon />
-                </IconButton>
-              </Tooltip>
-            </Box>
-          </Box>
-        </Paper>
+    <div style={styles.container}>
+      <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+      {/* Top Header */}
+      <div style={styles.header}>
+        <div style={styles.titleSection}>
+          <div style={styles.titleIconWrap}>
+            <Receipt size={26} />
+          </div>
+          <div>
+            <h1 style={styles.title}>
+              Sales Bill (Emp)
+              <span style={styles.badgeLive}>
+                <Clock size={12} />
+                {timeFilter === '48h' ? 'Last 48 Hours' : timeFilter.toUpperCase()}
+              </span>
+            </h1>
+            <div style={styles.subtitle}>
+              <span>Monitor real-time sales bills, customer invoices and settlement status</span>
+              <span>•</span>
+              <span>Updated: {lastUpdated.toLocaleTimeString()}</span>
+            </div>
+          </div>
+        </div>
 
-        {/* Stats Cards */}
-        <Grid container spacing={3} sx={{ mb: 3 }}>
-          <Grid item xs={12} sm={6} md={3}>
-            <Card>
-              <CardContent>
-                <Box display="flex" alignItems="center" justifyContent="space-between">
-                  <Box>
-                    <Typography color="textSecondary" gutterBottom variant="body2">
-                      Total Bills
-                    </Typography>
-                    <Typography variant="h4">
-                      {stats.billCount}
-                    </Typography>
-                  </Box>
-                  <ReceiptIcon sx={{ fontSize: 40, color: theme.palette.primary.main, opacity: 0.7 }} />
-                </Box>
-              </CardContent>
-            </Card>
-          </Grid>
-          
-          <Grid item xs={12} sm={6} md={3}>
-            <Card>
-              <CardContent>
-                <Box display="flex" alignItems="center" justifyContent="space-between">
-                  <Box>
-                    <Typography color="textSecondary" gutterBottom variant="body2">
-                      Total Sales
-                    </Typography>
-                    <Typography variant="h4">
-                      ₹{stats.totalSales.toLocaleString()}
-                    </Typography>
-                  </Box>
-                  <MoneyIcon sx={{ fontSize: 40, color: theme.palette.success.main, opacity: 0.7 }} />
-                </Box>
-              </CardContent>
-            </Card>
-          </Grid>
-          
-          <Grid item xs={12} sm={6} md={3}>
-            <Card>
-              <CardContent>
-                <Box display="flex" alignItems="center" justifyContent="space-between">
-                  <Box>
-                    <Typography color="textSecondary" gutterBottom variant="body2">
-                      Average Bill
-                    </Typography>
-                    <Typography variant="h4">
-                      ₹{stats.averageBill.toLocaleString()}
-                    </Typography>
-                  </Box>
-                  <TrendingUpIcon sx={{ fontSize: 40, color: theme.palette.warning.main, opacity: 0.7 }} />
-                </Box>
-              </CardContent>
-            </Card>
-          </Grid>
-          
-          <Grid item xs={12} sm={6} md={3}>
-            <Card>
-              <CardContent>
-                <Box display="flex" alignItems="center" justifyContent="space-between">
-                  <Box>
-                    <Typography color="textSecondary" gutterBottom variant="body2">
-                      Unique Customers
-                    </Typography>
-                    <Typography variant="h4">
-                      {stats.uniqueCustomers}
-                    </Typography>
-                  </Box>
-                  <PeopleIcon sx={{ fontSize: 40, color: theme.palette.info.main, opacity: 0.7 }} />
-                </Box>
-              </CardContent>
-            </Card>
-          </Grid>
-        </Grid>
+        <div style={styles.actionGroup}>
+          {/* Auto Refresh Toggle */}
+          <button
+            style={{
+              ...styles.btn,
+              ...styles.btnSecondary,
+              borderColor: autoRefresh ? 'rgba(16, 185, 129, 0.4)' : '#334155',
+            }}
+            onClick={() => setAutoRefresh(!autoRefresh)}
+            title="Toggle 30-second automatic refresh"
+          >
+            <span style={{
+              width: '8px',
+              height: '8px',
+              borderRadius: '50%',
+              backgroundColor: autoRefresh ? '#10b981' : '#64748b',
+              boxShadow: autoRefresh ? '0 0 8px #10b981' : 'none',
+            }} />
+            Auto-refresh: {autoRefresh ? 'ON' : 'OFF'}
+          </button>
 
-        {/* Filters */}
-        <Paper sx={{ p: 2, mb: 3 }}>
-          <Grid container spacing={2} alignItems="center">
-            <Grid item xs={12} md={3}>
-              <TextField
-                fullWidth
-                size="small"
-                placeholder="Search by customer name or phone"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon />
-                    </InputAdornment>
-                  ),
-                }}
-              />
-            </Grid>
-            
-            <Grid item xs={12} md={2}>
-              <FormControl fullWidth size="small">
-                <InputLabel>Customer Type</InputLabel>
-                <Select
-                  value={customerTypeFilter}
-                  onChange={(e) => setCustomerTypeFilter(e.target.value)}
-                  label="Customer Type"
-                >
-                  <MenuItem value="all">All Types</MenuItem>
-                  <MenuItem value="regular">Regular</MenuItem>
-                  <MenuItem value="wholesale">Wholesale</MenuItem>
-                  <MenuItem value="corporate">Corporate</MenuItem>
-                </Select>
-              </FormControl>
-            </Grid>
-            
-            <Grid item xs={12} md={2}>
-              <FormControl fullWidth size="small">
-                <InputLabel>Payment Method</InputLabel>
-                <Select
-                  value={paymentMethodFilter}
-                  onChange={(e) => setPaymentMethodFilter(e.target.value)}
-                  label="Payment Method"
-                >
-                  <MenuItem value="all">All Methods</MenuItem>
-                  <MenuItem value="cash">Cash</MenuItem>
-                  <MenuItem value="card">Card</MenuItem>
-                  <MenuItem value="upi">UPI</MenuItem>
-                  <MenuItem value="cheque">Cheque</MenuItem>
-                </Select>
-              </FormControl>
-            </Grid>
-            
-            <Grid item xs={12} md={2}>
-              <FormControl fullWidth size="small">
-                <InputLabel>Payment Status</InputLabel>
-                <Select
-                  value={paymentStatusFilter}
-                  onChange={(e) => setPaymentStatusFilter(e.target.value)}
-                  label="Payment Status"
-                >
-                  <MenuItem value="all">All Status</MenuItem>
-                  <MenuItem value="paid">Paid</MenuItem>
-                  <MenuItem value="partial">Partial</MenuItem>
-                  <MenuItem value="pending">Pending</MenuItem>
-                </Select>
-              </FormControl>
-            </Grid>
-            
-            <Grid item xs={12} md={3}>
-              <Box display="flex" gap={1}>
-                <DatePicker
-                  label="Start Date"
-                  value={startDate}
-                  onChange={setStartDate}
-                  slotProps={{ textField: { size: 'small', fullWidth: true } }}
-                />
-                <DatePicker
-                  label="End Date"
-                  value={endDate}
-                  onChange={setEndDate}
-                  slotProps={{ textField: { size: 'small', fullWidth: true } }}
-                />
-              </Box>
-            </Grid>
-          </Grid>
-        </Paper>
+          {/* Manual Refresh */}
+          <button
+            type="button"
+            style={{
+              ...styles.btn,
+              ...styles.btnSecondary,
+              opacity: (loading || refreshing) ? 0.65 : 1,
+              cursor: (loading || refreshing) ? 'not-allowed' : 'pointer',
+            }}
+            onClick={handleManualRefresh}
+            title="Reload bills"
+            disabled={loading || refreshing}
+          >
+            <RefreshCw size={15} style={{ animation: (loading || refreshing) ? 'spin 1s linear infinite' : 'none' }} />
+            {(loading || refreshing) ? 'Refreshing...' : 'Refresh'}
+          </button>
 
-        {/* Bills Table */}
-        <Paper sx={{ width: '100%', overflow: 'hidden' }}>
-          <TableContainer sx={{ maxHeight: 600 }}>
-            <Table stickyHeader>
-              <TableHead>
-                <TableRow>
-                  <TableCell>Bill Number</TableCell>
-                  <TableCell>Customer</TableCell>
-                  <TableCell>Phone</TableCell>
-                  <TableCell>Vehicle</TableCell>
-                  <TableCell align="right">Total</TableCell>
-                  <TableCell align="right">Paid</TableCell>
-                  <TableCell>Payment Method</TableCell>
-                  <TableCell>Status</TableCell>
-                  <TableCell>Date & Time</TableCell>
-                  <TableCell align="center">Actions</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {loading ? (
-                  <TableRow>
-                    <TableCell colSpan={10} align="center">
-                      <CircularProgress />
-                    </TableCell>
-                  </TableRow>
-                ) : error ? (
-                  <TableRow>
-                    <TableCell colSpan={10} align="center">
-                      <Alert severity="error">{error}</Alert>
-                    </TableCell>
-                  </TableRow>
-                ) : bills.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={10} align="center">
-                      <Alert severity="info">No bills found in the last 48 hours</Alert>
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  bills.map((bill) => (
-                    <TableRow 
-                      key={bill.id} 
-                      hover
-                      onClick={() => viewBillDetails(bill.id)}
-                      style={{ cursor: 'pointer' }}
-                    >
-                      <TableCell>
-                        <Typography variant="body2" fontWeight="bold" color="primary">
-                          {bill.billNumber}
-                        </Typography>
-                      </TableCell>
-                      <TableCell>{bill.customerName}</TableCell>
-                      <TableCell>{bill.customerPhone || '-'}</TableCell>
-                      <TableCell>{bill.vehicleNumber || '-'}</TableCell>
-                      <TableCell align="right">
-                        <Typography fontWeight="bold">
-                          ₹{bill.total.toLocaleString()}
-                        </Typography>
-                      </TableCell>
-                      <TableCell align="right">
-                        ₹{bill.paidAmount.toLocaleString()}
-                      </TableCell>
-                      <TableCell>
-                        <Chip 
-                          label={bill.paymentMethod?.toUpperCase() || 'CASH'} 
-                          size="small"
-                          variant="outlined"
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Chip 
-                          label={bill.paymentStatus?.toUpperCase() || 'PENDING'} 
-                          color={getPaymentStatusColor(bill.paymentStatus)}
-                          size="small"
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="caption">
-                          {new Date(bill.createdAt).toLocaleString()}
-                        </Typography>
-                      </TableCell>
-                      <TableCell align="center">
-                        <Tooltip title="View Details">
-                          <IconButton 
-                            size="small" 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              viewBillDetails(bill.id);
-                            }}
-                          >
-                            <ViewIcon />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip title="Print Bill">
-                          <IconButton 
-                            size="small" 
-                            color="primary" 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              printBill(bill);
-                            }}
-                          >
-                            <PrintIcon />
-                          </IconButton>
-                        </Tooltip>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </TableContainer>
-          
-          {totalPages > 1 && (
-            <Box display="flex" justifyContent="center" p={2}>
-              <Pagination 
-                count={totalPages} 
-                page={page} 
-                onChange={(e, value) => setPage(value)}
-                color="primary"
-              />
-            </Box>
-          )}
-        </Paper>
+          {/* Export Excel */}
+          <button
+            style={{ ...styles.btn, ...styles.btnExcel }}
+            onClick={exportToExcel}
+            title="Export bills to Excel spreadsheet"
+          >
+            <FileSpreadsheet size={15} />
+            Excel
+          </button>
 
-        {/* Bill Details Dialog */}
-        <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="md" fullWidth>
-          {selectedBill && (
+          {/* Export PDF */}
+          <button
+            style={{ ...styles.btn, ...styles.btnPdf }}
+            onClick={exportToPDF}
+            title="Export bills to PDF report"
+          >
+            <FileText size={15} />
+            PDF
+          </button>
+        </div>
+      </div>
+
+      {/* Stats Summary Cards */}
+      <div style={styles.statsGrid}>
+        <div style={styles.statCard}>
+          <div>
+            <div style={styles.statLabel}>Total Bills</div>
+            <div style={styles.statValue}>{stats.billCount.toLocaleString()}</div>
+          </div>
+          <div style={styles.statIconWrap('#60a5fa', 'rgba(59, 130, 246, 0.15)')}>
+            <Receipt size={22} />
+          </div>
+        </div>
+
+        <div style={styles.statCard}>
+          <div>
+            <div style={styles.statLabel}>Total Revenue</div>
+            <div style={{ ...styles.statValue, color: '#34d399' }}>
+              ₹{stats.totalSales.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+            </div>
+          </div>
+          <div style={styles.statIconWrap('#34d399', 'rgba(16, 185, 129, 0.15)')}>
+            <IndianRupee size={22} />
+          </div>
+        </div>
+
+        <div style={styles.statCard}>
+          <div>
+            <div style={styles.statLabel}>Average Ticket</div>
+            <div style={{ ...styles.statValue, color: '#fbbf24' }}>
+              ₹{stats.averageBill.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+            </div>
+          </div>
+          <div style={styles.statIconWrap('#fbbf24', 'rgba(245, 158, 11, 0.15)')}>
+            <TrendingUp size={22} />
+          </div>
+        </div>
+
+        <div style={styles.statCard}>
+          <div>
+            <div style={styles.statLabel}>Unique Customers</div>
+            <div style={{ ...styles.statValue, color: '#c084fc' }}>
+              {stats.uniqueCustomers.toLocaleString()}
+            </div>
+          </div>
+          <div style={styles.statIconWrap('#c084fc', 'rgba(168, 85, 247, 0.15)')}>
+            <Users size={22} />
+          </div>
+        </div>
+      </div>
+
+      {/* Filters Toolbar */}
+      <div style={styles.filterCard}>
+        <div style={styles.filterRowTop}>
+          {/* Quick Date Range Pills */}
+          <div style={styles.timeFilters}>
+            <span style={{ fontSize: '12px', fontWeight: '700', color: '#94a3b8', marginRight: '4px' }}>
+              TIME:
+            </span>
+            {[
+              { id: '48h', label: 'Last 48 Hours' },
+              { id: 'today', label: 'Today' },
+              { id: 'week', label: 'This Week' },
+              { id: 'all', label: 'All Bills' },
+              { id: 'custom', label: 'Custom' },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                style={styles.timePill(timeFilter === pill.id)}
+                onClick={() => setTimeFilter(pill.id)}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Reset button */}
+          <button
+            style={{
+              ...styles.btn,
+              ...styles.btnSecondary,
+              padding: '6px 12px',
+              fontSize: '12px',
+            }}
+            onClick={handleResetFilters}
+            title="Clear all filters"
+          >
+            <RotateCcw size={13} />
+            Reset Filters
+          </button>
+        </div>
+
+        {/* Detailed Filter Inputs */}
+        <div style={styles.filterGrid}>
+          {/* Search Box */}
+          <div style={{ ...styles.inputWrapper, gridColumn: 'span 1' }}>
+            <Search size={15} style={styles.inputIcon} />
+            <input
+              type="text"
+              placeholder="Search customer, phone, bill#..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              style={styles.input}
+            />
+          </div>
+
+          {/* Customer Type */}
+          <div>
+            <select
+              value={customerTypeFilter}
+              onChange={(e) => setCustomerTypeFilter(e.target.value)}
+              style={styles.select}
+            >
+              <option value="all">All Customer Types</option>
+              <option value="regular">Regular</option>
+              <option value="wholesale">Wholesale</option>
+              <option value="corporate">Corporate</option>
+              <option value="external">External</option>
+              <option value="internal">Internal</option>
+            </select>
+          </div>
+
+          {/* Payment Method */}
+          <div>
+            <select
+              value={paymentMethodFilter}
+              onChange={(e) => setPaymentMethodFilter(e.target.value)}
+              style={styles.select}
+            >
+              <option value="all">All Payment Methods</option>
+              <option value="cash">Cash</option>
+              <option value="card">Card</option>
+              <option value="upi">UPI</option>
+              <option value="cheque">Cheque</option>
+            </select>
+          </div>
+
+          {/* Payment Status */}
+          <div>
+            <select
+              value={paymentStatusFilter}
+              onChange={(e) => setPaymentStatusFilter(e.target.value)}
+              style={styles.select}
+            >
+              <option value="all">All Payment Status</option>
+              <option value="paid">Paid</option>
+              <option value="partial">Partial</option>
+              <option value="pending">Pending</option>
+            </select>
+          </div>
+
+          {/* Custom Date Pickers (visible if custom selected) */}
+          {timeFilter === 'custom' && (
             <>
-              <DialogTitle>
-                <Box display="flex" justifyContent="space-between" alignItems="center">
-                  <Typography variant="h6">Bill Details - {selectedBill.billNumber}</Typography>
-                  <IconButton onClick={() => setDialogOpen(false)} size="small">
-                    <RefreshIcon />
-                  </IconButton>
-                </Box>
-              </DialogTitle>
-              <DialogContent dividers>
-                <Grid container spacing={2}>
-                  <Grid item xs={12} md={6}>
-                    <Typography variant="subtitle2" color="textSecondary">Customer Information</Typography>
-                    <Typography><strong>Name:</strong> {selectedBill.customerName}</Typography>
-                    <Typography><strong>Phone:</strong> {selectedBill.customerPhone || 'N/A'}</Typography>
-                    <Typography><strong>Email:</strong> {selectedBill.customerEmail || 'N/A'}</Typography>
-                    <Typography><strong>Type:</strong> {selectedBill.customerType}</Typography>
-                  </Grid>
-                  <Grid item xs={12} md={6}>
-                    <Typography variant="subtitle2" color="textSecondary">Vehicle Information</Typography>
-                    <Typography><strong>Vehicle:</strong> {selectedBill.vehicleName || 'N/A'}</Typography>
-                    <Typography><strong>Number:</strong> {selectedBill.vehicleNumber || 'N/A'}</Typography>
-                    <Typography><strong>Bill Date:</strong> {new Date(selectedBill.createdAt).toLocaleString()}</Typography>
-                    <Typography><strong>Created By:</strong> {selectedBill.createdByName}</Typography>
-                  </Grid>
-                  
-                  <Grid item xs={12}>
-                    <Typography variant="subtitle2" color="textSecondary" gutterBottom>Items</Typography>
-                    <TableContainer component={Paper} variant="outlined">
-                      <Table size="small">
-                        <TableHead>
-                          <TableRow>
-                            <TableCell>Product</TableCell>
-                            <TableCell>Model</TableCell>
-                            <TableCell align="right">Qty</TableCell>
-                            <TableCell align="right">Price</TableCell>
-                            <TableCell align="right">Total</TableCell>
-                          </TableRow>
-                        </TableHead>
-                        <TableBody>
-                          {selectedBill.items?.map((item, idx) => (
-                            <TableRow key={idx}>
-                              <TableCell>{item.product_name}</TableCell>
-                              <TableCell>{item.product_model || '-'}</TableCell>
-                              <TableCell align="right">{item.quantity}</TableCell>
-                              <TableCell align="right">₹{item.sell_price}</TableCell>
-                              <TableCell align="right">₹{item.total}</TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </TableContainer>
-                  </Grid>
-                  
-                  <Grid item xs={12}>
-                    <Box display="flex" justifyContent="flex-end" mt={2}>
-                      <Box textAlign="right">
-                        <Typography>Subtotal: ₹{selectedBill.subtotal}</Typography>
-                        <Typography>Discount: ₹{selectedBill.discount}</Typography>
-                        <Typography>Tax: ₹{selectedBill.tax}</Typography>
-                        <Typography variant="h6">Total: ₹{selectedBill.total}</Typography>
-                        <Typography color="success.main">Paid: ₹{selectedBill.paidAmount}</Typography>
-                        <Typography color="error.main">Balance: ₹{(selectedBill.total - selectedBill.paidAmount).toFixed(2)}</Typography>
-                      </Box>
-                    </Box>
-                  </Grid>
-                </Grid>
-              </DialogContent>
-              <DialogActions>
-                <Button onClick={() => printBill(selectedBill)} startIcon={<PrintIcon />} color="primary">
-                  Print Bill
-                </Button>
-                <Button onClick={() => setDialogOpen(false)}>Close</Button>
-              </DialogActions>
+              <div>
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  style={styles.dateInput}
+                  title="Start Date"
+                />
+              </div>
+              <div>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  style={styles.dateInput}
+                  title="End Date"
+                />
+              </div>
             </>
           )}
-        </Dialog>
-      </Container>
-    </LocalizationProvider>
+        </div>
+      </div>
+
+      {/* Error message */}
+      {error && (
+        <div style={{
+          backgroundColor: 'rgba(239, 68, 68, 0.15)',
+          border: '1px solid rgba(239, 68, 68, 0.3)',
+          color: '#f87171',
+          padding: '12px 16px',
+          borderRadius: '10px',
+          marginBottom: '16px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          fontSize: '13px',
+        }}>
+          <AlertTriangle size={16} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* Main Bills Table */}
+      <div style={styles.tableContainer}>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={styles.table}>
+            <thead>
+              <tr>
+                <th style={styles.th}>BILL NUMBER</th>
+                <th style={styles.th}>CUSTOMER</th>
+                <th style={styles.th}>VEHICLE</th>
+                <th style={{ ...styles.th, textAlign: 'right' }}>TOTAL AMOUNT</th>
+                <th style={{ ...styles.th, textAlign: 'right' }}>PAID</th>
+                <th style={{ ...styles.th, textAlign: 'right' }}>BALANCE</th>
+                <th style={styles.th}>METHOD</th>
+                <th style={styles.th}>STATUS</th>
+                <th style={styles.th}>DATE & TIME</th>
+                <th style={{ ...styles.th, textAlign: 'center' }}>ACTIONS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={10} style={{ textAlign: 'center', padding: '60px 20px', color: '#94a3b8' }}>
+                    <RefreshCw size={28} style={{ animation: 'spin 1s linear infinite', margin: '0 auto 12px' }} />
+                    <div>Loading sales bills...</div>
+                  </td>
+                </tr>
+              ) : bills.length === 0 ? (
+                <tr>
+                  <td colSpan={10} style={{ textAlign: 'center', padding: '60px 20px', color: '#94a3b8' }}>
+                    <Receipt size={36} style={{ opacity: 0.4, margin: '0 auto 12px' }} />
+                    <div style={{ fontSize: '15px', fontWeight: '600', color: '#e2e8f0', marginBottom: '4px' }}>
+                      No bills found
+                    </div>
+                    <div style={{ fontSize: '13px' }}>
+                      No bills match the selected time range or filter criteria.
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                bills.map((bill) => {
+                  const billTotal = parseFloat(bill.total || 0);
+                  const billPaid = parseFloat(bill.paidAmount || bill.paid_amount || 0);
+                  const balance = billTotal - billPaid;
+
+                  return (
+                    <tr
+                      key={bill.id}
+                      style={styles.tr}
+                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.04)'}
+                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+                      onClick={() => viewBillDetails(bill.id)}
+                    >
+                      {/* Bill Number */}
+                      <td style={styles.td}>
+                        <div style={{ fontWeight: '700', color: '#60a5fa', fontSize: '13px' }}>
+                          {bill.billNumber || bill.bill_number}
+                        </div>
+                        {bill.createdByName && (
+                          <div style={{ fontSize: '11px', color: '#64748b' }}>
+                            By: {bill.createdByName}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Customer */}
+                      <td style={styles.td}>
+                        <div style={{ fontWeight: '600', color: '#f8fafc' }}>
+                          {bill.customerName || bill.customer_name || 'Walk-in Customer'}
+                        </div>
+                        {bill.customerPhone && (
+                          <div style={{ fontSize: '12px', color: '#94a3b8', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <Phone size={11} /> {bill.customerPhone}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Vehicle */}
+                      <td style={styles.td}>
+                        {bill.vehicleNumber ? (
+                          <span style={{
+                            background: '#0f172a',
+                            border: '1px solid #334155',
+                            padding: '3px 8px',
+                            borderRadius: '5px',
+                            fontSize: '11px',
+                            fontWeight: '600',
+                            color: '#e2e8f0',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}>
+                            <Car size={11} />
+                            {bill.vehicleNumber}
+                          </span>
+                        ) : (
+                          <span style={{ color: '#64748b' }}>-</span>
+                        )}
+                      </td>
+
+                      {/* Total */}
+                      <td style={{ ...styles.td, textAlign: 'right', fontWeight: '700', color: '#f8fafc' }}>
+                        ₹{billTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </td>
+
+                      {/* Paid */}
+                      <td style={{ ...styles.td, textAlign: 'right', color: '#34d399', fontWeight: '600' }}>
+                        ₹{billPaid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </td>
+
+                      {/* Balance */}
+                      <td style={{ ...styles.td, textAlign: 'right', fontWeight: '600', color: balance > 0 ? '#f87171' : '#94a3b8' }}>
+                        ₹{balance > 0 ? balance.toFixed(2) : '0.00'}
+                      </td>
+
+                      {/* Method */}
+                      <td style={styles.td}>
+                        {renderMethodBadge(bill.paymentMethod || bill.payment_method)}
+                      </td>
+
+                      {/* Status */}
+                      <td style={styles.td}>
+                        {renderStatusBadge(bill.paymentStatus || bill.payment_status)}
+                      </td>
+
+                      {/* Date */}
+                      <td style={styles.td}>
+                        <div style={{ fontSize: '12px', color: '#e2e8f0' }}>
+                          {bill.createdAt ? new Date(bill.createdAt).toLocaleDateString() : '-'}
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#64748b' }}>
+                          {bill.createdAt ? new Date(bill.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                        </div>
+                      </td>
+
+                      {/* Actions */}
+                      <td style={{ ...styles.td, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                        <button
+                          style={styles.actionBtn}
+                          onClick={() => viewBillDetails(bill.id)}
+                          title="View Bill Details"
+                          onMouseEnter={(e) => { e.currentTarget.style.color = '#60a5fa'; e.currentTarget.style.borderColor = '#60a5fa'; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.color = '#cbd5e1'; e.currentTarget.style.borderColor = '#334155'; }}
+                        >
+                          <Eye size={15} />
+                        </button>
+                        <button
+                          style={styles.actionBtn}
+                          onClick={() => printBill(bill)}
+                          title="Print Bill Receipt"
+                          onMouseEnter={(e) => { e.currentTarget.style.color = '#34d399'; e.currentTarget.style.borderColor = '#34d399'; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.color = '#cbd5e1'; e.currentTarget.style.borderColor = '#334155'; }}
+                        >
+                          <Printer size={15} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination Toolbar */}
+        <div style={styles.pagination}>
+          <div style={{ fontSize: '13px', color: '#94a3b8' }}>
+            Showing <strong>{bills.length > 0 ? (page - 1) * rowsPerPage + 1 : 0}</strong> -{' '}
+            <strong>{Math.min(page * rowsPerPage, totalBills)}</strong> of <strong>{totalBills}</strong> bills
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              style={{
+                ...styles.btn,
+                ...styles.btnSecondary,
+                padding: '6px 12px',
+                fontSize: '12px',
+                opacity: page === 1 ? 0.5 : 1,
+                cursor: page === 1 ? 'not-allowed' : 'pointer',
+              }}
+              onClick={() => setPage((p) => Math.max(p - 1, 1))}
+              disabled={page === 1}
+            >
+              <ChevronLeft size={14} /> Previous
+            </button>
+
+            <span style={{ fontSize: '13px', color: '#cbd5e1', padding: '0 8px' }}>
+              Page <strong>{page}</strong> of <strong>{totalPages || 1}</strong>
+            </span>
+
+            <button
+              style={{
+                ...styles.btn,
+                ...styles.btnSecondary,
+                padding: '6px 12px',
+                fontSize: '12px',
+                opacity: page >= totalPages ? 0.5 : 1,
+                cursor: page >= totalPages ? 'not-allowed' : 'pointer',
+              }}
+              onClick={() => setPage((p) => Math.min(p + 1, totalPages))}
+              disabled={page >= totalPages}
+            >
+              Next <ChevronRight size={14} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Bill Details Modal */}
+      {dialogOpen && selectedBill && (
+        <div style={styles.modalOverlay} onClick={() => setDialogOpen(false)}>
+          <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+            {/* Modal Header */}
+            <div style={styles.modalHeader}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '10px',
+                  backgroundColor: 'rgba(59, 130, 246, 0.2)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#60a5fa',
+                }}>
+                  <Receipt size={20} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '17px', fontWeight: '700', color: '#f8fafc' }}>
+                    Bill Details: {selectedBill.billNumber || selectedBill.bill_number}
+                  </h3>
+                  <div style={{ fontSize: '12px', color: '#94a3b8' }}>
+                    {selectedBill.createdAt ? new Date(selectedBill.createdAt).toLocaleString() : ''}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                {renderStatusBadge(selectedBill.paymentStatus || selectedBill.payment_status)}
+                <button
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: '#94a3b8',
+                    cursor: 'pointer',
+                    padding: '4px',
+                    display: 'flex',
+                    alignItems: 'center',
+                  }}
+                  onClick={() => setDialogOpen(false)}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body */}
+            <div style={styles.modalBody}>
+              {/* Info Cards Grid */}
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                gap: '16px',
+                marginBottom: '20px',
+              }}>
+                {/* Customer Information */}
+                <div style={{
+                  background: '#0f172a',
+                  border: '1px solid #334155',
+                  borderRadius: '10px',
+                  padding: '14px 16px',
+                }}>
+                  <div style={{ fontSize: '12px', fontWeight: '700', color: '#60a5fa', textTransform: 'uppercase', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <User size={13} /> Customer Information
+                  </div>
+                  <div style={{ fontSize: '14px', fontWeight: '600', color: '#f8fafc', marginBottom: '4px' }}>
+                    {selectedBill.customerName || selectedBill.customer_name || 'Walk-in Customer'}
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '2px' }}>
+                    Phone: {selectedBill.customerPhone || selectedBill.customer_phone || 'N/A'}
+                  </div>
+                  {selectedBill.customerEmail && (
+                    <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '2px' }}>
+                      Email: {selectedBill.customerEmail}
+                    </div>
+                  )}
+                  <div style={{ fontSize: '12px', color: '#94a3b8' }}>
+                    Type: {(selectedBill.customerType || selectedBill.customer_type || 'Regular').toUpperCase()}
+                  </div>
+                </div>
+
+                {/* Vehicle & Bill Info */}
+                <div style={{
+                  background: '#0f172a',
+                  border: '1px solid #334155',
+                  borderRadius: '10px',
+                  padding: '14px 16px',
+                }}>
+                  <div style={{ fontSize: '12px', fontWeight: '700', color: '#34d399', textTransform: 'uppercase', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Car size={13} /> Vehicle & Operator Info
+                  </div>
+                  <div style={{ fontSize: '13px', color: '#f8fafc', marginBottom: '4px' }}>
+                    Vehicle: <strong>{selectedBill.vehicleNumber || selectedBill.vehicle_number || 'N/A'}</strong>
+                    {selectedBill.vehicleName ? ` (${selectedBill.vehicleName})` : ''}
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '2px' }}>
+                    Created By: {selectedBill.createdByName || selectedBill.created_by || 'Staff'}
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#94a3b8' }}>
+                    Payment: {(selectedBill.paymentMethod || selectedBill.payment_method || 'CASH').toUpperCase()}
+                  </div>
+                </div>
+              </div>
+
+              {/* Items Table */}
+              <div style={{
+                background: '#0f172a',
+                border: '1px solid #334155',
+                borderRadius: '10px',
+                overflow: 'hidden',
+                marginBottom: '20px',
+              }}>
+                <div style={{
+                  padding: '10px 16px',
+                  background: 'rgba(255, 255, 255, 0.03)',
+                  borderBottom: '1px solid #334155',
+                  fontSize: '12px',
+                  fontWeight: '700',
+                  color: '#94a3b8',
+                  textTransform: 'uppercase',
+                }}>
+                  Billed Items
+                </div>
+
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                  <thead>
+                    <tr style={{ background: '#0a0f1d', borderBottom: '1px solid #1e293b' }}>
+                      <th style={{ padding: '8px 14px', textAlign: 'left', color: '#94a3b8' }}>#</th>
+                      <th style={{ padding: '8px 14px', textAlign: 'left', color: '#94a3b8' }}>Item</th>
+                      <th style={{ padding: '8px 14px', textAlign: 'left', color: '#94a3b8' }}>Model</th>
+                      <th style={{ padding: '8px 14px', textAlign: 'right', color: '#94a3b8' }}>Qty</th>
+                      <th style={{ padding: '8px 14px', textAlign: 'right', color: '#94a3b8' }}>Price</th>
+                      <th style={{ padding: '8px 14px', textAlign: 'right', color: '#94a3b8' }}>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedBill.items && selectedBill.items.length > 0 ? (
+                      selectedBill.items.map((item, idx) => (
+                        <tr key={idx} style={{ borderBottom: '1px solid #1e293b' }}>
+                          <td style={{ padding: '9px 14px', color: '#64748b' }}>{idx + 1}</td>
+                          <td style={{ padding: '9px 14px', color: '#f8fafc', fontWeight: '600' }}>
+                            {item.product_name || item.name || 'Product'}
+                          </td>
+                          <td style={{ padding: '9px 14px', color: '#94a3b8' }}>
+                            {item.product_model || item.model || '-'}
+                          </td>
+                          <td style={{ padding: '9px 14px', textAlign: 'right', color: '#f8fafc' }}>
+                            {item.quantity}
+                          </td>
+                          <td style={{ padding: '9px 14px', textAlign: 'right', color: '#cbd5e1' }}>
+                            ₹{parseFloat(item.sell_price || item.price || 0).toFixed(2)}
+                          </td>
+                          <td style={{ padding: '9px 14px', textAlign: 'right', color: '#34d399', fontWeight: '600' }}>
+                            ₹{parseFloat(item.total || 0).toFixed(2)}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: 'center', padding: '16px', color: '#64748b' }}>
+                          No item records attached to this invoice.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Totals Summary */}
+              <div style={{
+                background: '#0f172a',
+                border: '1px solid #334155',
+                borderRadius: '10px',
+                padding: '16px 20px',
+                maxWidth: '340px',
+                marginLeft: 'auto',
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: '13px', color: '#94a3b8' }}>
+                  <span>Subtotal:</span>
+                  <span style={{ color: '#f8fafc' }}>₹{parseFloat(selectedBill.subtotal || 0).toFixed(2)}</span>
+                </div>
+                {parseFloat(selectedBill.discount || 0) > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: '13px', color: '#34d399' }}>
+                    <span>Discount:</span>
+                    <span>-₹{parseFloat(selectedBill.discount || 0).toFixed(2)}</span>
+                  </div>
+                )}
+                {parseFloat(selectedBill.tax || 0) > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: '13px', color: '#94a3b8' }}>
+                    <span>Tax:</span>
+                    <span style={{ color: '#f8fafc' }}>+₹{parseFloat(selectedBill.tax || 0).toFixed(2)}</span>
+                  </div>
+                )}
+                <div style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  padding: '8px 0',
+                  marginTop: '4px',
+                  borderTop: '1px solid #334155',
+                  borderBottom: '1px solid #334155',
+                  fontSize: '16px',
+                  fontWeight: '800',
+                  color: '#f8fafc',
+                }}>
+                  <span>Total Amount:</span>
+                  <span style={{ color: '#60a5fa' }}>₹{parseFloat(selectedBill.total || 0).toFixed(2)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0 2px 0', fontSize: '13px', color: '#34d399', fontWeight: '600' }}>
+                  <span>Paid:</span>
+                  <span>₹{parseFloat(selectedBill.paidAmount || selectedBill.paid_amount || 0).toFixed(2)}</span>
+                </div>
+                <div style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  padding: '2px 0',
+                  fontSize: '13px',
+                  fontWeight: '700',
+                  color: (parseFloat(selectedBill.total || 0) - parseFloat(selectedBill.paidAmount || selectedBill.paid_amount || 0)) > 0 ? '#f87171' : '#34d399',
+                }}>
+                  <span>Balance Due:</span>
+                  <span>
+                    ₹{(parseFloat(selectedBill.total || 0) - parseFloat(selectedBill.paidAmount || selectedBill.paid_amount || 0)).toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div style={styles.modalFooter}>
+              <button
+                style={{ ...styles.btn, ...styles.btnPrimary }}
+                onClick={() => printBill(selectedBill)}
+              >
+                <Printer size={15} />
+                Print Bill
+              </button>
+              <button
+                style={{ ...styles.btn, ...styles.btnSecondary }}
+                onClick={() => setDialogOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 };
 
-export default RecentBills;
+export default EmployeeBill;

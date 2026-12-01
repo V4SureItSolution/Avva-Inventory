@@ -4,18 +4,31 @@ from app.models.product import Product
 from app.models.current_company import Company
 from app import db
 from sqlalchemy import or_, and_, func, text
-from datetime import datetime, timedelta
+from datetime import datetime, date, timedelta, timezone
 import traceback
 import random
 import string
 from dateutil.relativedelta import relativedelta  # Add this import for warranty calculation
+from dateutil import parser as date_parser
 
 billing_bp = Blueprint("billing_bp", __name__)
 
+def parse_iso_datetime(dt_str):
+    """Parse ISO 8601 datetime string (including trailing 'Z') to naive UTC datetime"""
+    if not dt_str:
+        return None
+    s = dt_str.strip()
+    if s.endswith('Z'):
+        s = s[:-1] + '+00:00'
+    dt = datetime.fromisoformat(s)
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
+
 def generate_unique_bill_number():
-    """Generate a unique random bill number for RV Textiles"""
+    """Generate a unique random bill number"""
     while True:
-        # Format: RVT-YYMMDD-XXXXXXXX
+        # Format: BT-YYMMDD-XXXXXXXX (BT = Brain Tech)
         now = datetime.now()
         year = str(now.year)[-2:]
         month = str(now.month).zfill(2)
@@ -27,7 +40,7 @@ def generate_unique_bill_number():
             k=8
         ))
         
-        bill_number = f"RVT-{year}{month}{day}-{random_chars}"
+        bill_number = f"BT-{year}{month}{day}-{random_chars}"
         
         # Check if this number already exists
         existing = Bill.query.filter_by(bill_number=bill_number).first()
@@ -38,30 +51,28 @@ def generate_unique_bill_number():
 # ------------------ SEARCH PRODUCTS FOR BILLING ------------------
 @billing_bp.route("/billing/search-products", methods=["GET"])
 def search_products_for_billing():
-    """Search textile products by name, product code, or category for billing"""
+    """Search products by name, model, or type for billing"""
     try:
         query = request.args.get('q', '').strip()
         
         if not query or len(query) < 2:
             return jsonify([]), 200
             
-        # Search by name, product_code, or category — only in-stock products
+        # Search in name, model, and type, only show products with stock > 0
         products = Product.query.filter(
             or_(
                 Product.name.ilike(f'%{query}%'),
-                Product.product_code.ilike(f'%{query}%'),
-                Product.category.ilike(f'%{query}%')
+                Product.model.ilike(f'%{query}%'),
+                Product.type.ilike(f'%{query}%')
             )
-        ).filter(Product.quantity > 0).limit(15).all()
+        ).filter(Product.quantity > 0).limit(10).all()
         
         result = [{
             'id': p.id,
             'name': p.name,
-            'productCode': p.product_code or '',
-            'category': p.category or '',
-            'unit': p.unit or '',
+            'model': p.model or '',
+            'type': p.type or '',
             'sellPrice': p.sell_price,
-            'buyPrice': p.buy_price,
             'quantity': p.quantity,
             'inStock': p.quantity > 0
         } for p in products]
@@ -74,38 +85,33 @@ def search_products_for_billing():
         return jsonify({"error": "Failed to search products"}), 400
 
 
-# ------------------ GET PRODUCT BY PRODUCT CODE (SKU) ------------------
-@billing_bp.route("/billing/product/code/<string:product_code>", methods=["GET"])
-def get_product_by_code(product_code):
-    """Look up a textile product by its product code / SKU for quick billing"""
+# ------------------ GET PRODUCT BY BARCODE ------------------
+@billing_bp.route("/billing/product/barcode/<string:barcode>", methods=["GET"])
+def get_product_by_barcode(barcode):
+    """Get product by barcode for quick billing"""
     try:
-        if not product_code:
-            return jsonify({"error": "Product code is required"}), 400
+        if not barcode:
+            return jsonify({"error": "Barcode is required"}), 400
             
-        product = Product.query.filter(
-            Product.product_code.ilike(product_code.strip())
-        ).first()
+        product = Product.query.filter_by(barcode=barcode).first()
         
         if not product:
             return jsonify({"error": "Product not found"}), 404
             
         if product.quantity <= 0:
-            return jsonify({"error": "Product is out of stock"}), 400
+            return jsonify({"error": "Product out of stock"}), 400
             
         return jsonify({
             'id': product.id,
             'name': product.name,
-            'productCode': product.product_code or '',
-            'category': product.category or '',
-            'unit': product.unit or '',
+            'model': product.model or '',
+            'type': product.type or '',
             'sellPrice': product.sell_price,
-            'buyPrice': product.buy_price,
-            'quantity': product.quantity,
-            'inStock': product.quantity > 0
+            'quantity': product.quantity
         }), 200
         
     except Exception as e:
-        print(f"Product code lookup error: {str(e)}")
+        print(f"Barcode error: {str(e)}")
         return jsonify({"error": "Failed to fetch product"}), 400
 
 
@@ -208,18 +214,16 @@ def create_bill():
         bill.customer_email = data.get('customerEmail', '')
         bill.customer_gst = data.get('customerGST', '')
         bill.customer_address = data.get('customerAddress', '')
+        bill.customer_type = data.get('customerType', 'regular')
         
-        customer_type_raw = data.get('customerType', 'retail')
-        bill.customer_type = customer_type_raw if customer_type_raw else 'retail'
-        
-        # Order Reference and Delivery Note Information (stored in vehicle columns for backward compat)
-        bill.vehicle_name = data.get('orderReference', data.get('vehicleName', ''))
-        bill.vehicle_number = data.get('deliveryNote', data.get('vehicleNumber', ''))
+        # Vehicle Information
+        bill.vehicle_name = data.get('vehicleName', '')
+        bill.vehicle_number = data.get('vehicleNumber', '')
         
         # Company Information - Fetch and store snapshot
         company_id = data.get('companyId')
         if company_id:
-            company = db.session.get(Company, company_id)
+            company = Company.query.get(company_id)
             if company:
                 bill.company_id = company.id
                 bill.company_name = company.name
@@ -233,9 +237,9 @@ def create_bill():
                 bill.company_bank_ifsc = company.bank_ifsc
                 bill.company_bank_branch = company.bank_branch
                 bill.company_upi_id = company.upi_id
-                # Store logo filename if exists (logo is stored as binary blob)
-                if company.logo_filename:
-                    bill.company_logo = company.logo_filename
+                # Store logo path if exists
+                if hasattr(company, 'logo_path') and company.logo_path:
+                    bill.company_logo = company.logo_path
         
         # Created By (User information) - Hide discount details from employee
         bill.created_by = data.get('createdBy', None)
@@ -264,7 +268,7 @@ def create_bill():
         # Add items and update stock
         items_added = []
         for item_data in data.get('items', []):
-            product = db.session.get(Product, item_data['productId'])
+            product = Product.query.get(item_data['productId'])
             
             if not product:
                 db.session.rollback()
@@ -279,16 +283,15 @@ def create_bill():
                 db.session.rollback()
                 return jsonify({"error": f"Insufficient stock for {product.name}. Available: {product.quantity}"}), 400
             
-            # Calculate item total
+            # Calculate item total with possible discount
             item_total = product.sell_price * quantity
             
-            # Create bill item — snapshot textile-specific product details
+            # Create bill item with status (defaults to 'pending' from model)
             bill_item = BillItem(
                 product_id=product.id,
                 product_name=product.name,
-                product_code=product.product_code or '',
-                product_category=product.category or '',
-                product_unit=product.unit or '',
+                product_model=product.model or '',
+                product_type=product.type or '',
                 sell_price=product.sell_price,
                 quantity=quantity,
                 total=item_total
@@ -400,7 +403,7 @@ def get_bills_with_pending_items():
         # Find all bills that have at least one pending item
         bills = Bill.query.join(BillItem).filter(
             BillItem.item_status == 'pending'
-        ).distinct().order_by(Bill.created_at.desc()).all()
+        ).distinct(Bill.id).order_by(Bill.created_at.desc()).all()
         
         result = []
         for bill in bills:
@@ -443,7 +446,7 @@ def get_bills_with_pending_items():
 def get_pending_bill_items(bill_id):
     """Get all pending items for a specific bill"""
     try:
-        bill = db.get_or_404(Bill, bill_id)
+        bill = Bill.query.get_or_404(bill_id)
         
         pending_items = BillItem.query.filter_by(
             bill_id=bill_id,
@@ -454,9 +457,8 @@ def get_pending_bill_items(bill_id):
             'id': item.id,
             'product_id': item.product_id,
             'product_name': item.product_name,
-            'product_code': item.product_code or '',
-            'product_category': item.product_category or '',
-            'product_unit': item.product_unit or '',
+            'product_model': item.product_model,
+            'product_type': item.product_type,
             'sell_price': item.sell_price,
             'quantity': item.quantity,
             'total': item.total,
@@ -469,8 +471,8 @@ def get_pending_bill_items(bill_id):
             'bill_number': bill.bill_number,
             'customer_type': bill.customer_type,
             'customer_name': bill.customer_name,
-            'order_reference': bill.vehicle_name or '',   # reused column
-            'delivery_note': bill.vehicle_number or '',   # reused column
+            'vehicle_name': bill.vehicle_name,
+            'vehicle_number': bill.vehicle_number,
             'company_name': bill.company_name,
             'items': items
         }), 200
@@ -485,8 +487,8 @@ def get_pending_bill_items(bill_id):
 def complete_bill_item(bill_id, item_id):
     """Mark a bill item as completed (inventory already updated during bill creation)"""
     try:
-        bill = db.get_or_404(Bill, bill_id)
-        item = db.get_or_404(BillItem, item_id)
+        bill = Bill.query.get_or_404(bill_id)
+        item = BillItem.query.get_or_404(item_id)
         
         if item.bill_id != bill.id:
             return jsonify({"error": "Item does not belong to this bill"}), 400
@@ -519,7 +521,7 @@ def complete_bill_item(bill_id, item_id):
 def complete_all_bill_items(bill_id):
     """Mark all pending items in a bill as completed"""
     try:
-        bill = db.get_or_404(Bill, bill_id)
+        bill = Bill.query.get_or_404(bill_id)
         
         # Get all pending items
         pending_items = BillItem.query.filter_by(
@@ -563,8 +565,7 @@ def get_all_bills():
         end_date = request.args.get('end_date')
         customer = request.args.get('customer')
         customer_type = request.args.get('customer_type')
-        bill_number_search = request.args.get('bill_number')
-        order_reference = request.args.get('order_reference')
+        vehicle_number = request.args.get('vehicle_number')
         payment_method = request.args.get('payment_method')
         payment_status = request.args.get('payment_status')
         company_id = request.args.get('company_id', type=int)
@@ -573,20 +574,15 @@ def get_all_bills():
         query = Bill.query
         
         if start_date:
-            query = query.filter(Bill.created_at >= datetime.fromisoformat(start_date))
+            query = query.filter(Bill.created_at >= parse_iso_datetime(start_date))
         if end_date:
-            query = query.filter(Bill.created_at <= datetime.fromisoformat(end_date))
+            query = query.filter(Bill.created_at <= parse_iso_datetime(end_date))
         if customer:
-            query = query.filter(or_(
-                Bill.customer_name.ilike(f'%{customer}%'),
-                Bill.customer_phone.ilike(f'%{customer}%')
-            ))
+            query = query.filter(Bill.customer_name.ilike(f'%{customer}%'))
         if customer_type:
             query = query.filter(Bill.customer_type == customer_type)
-        if bill_number_search:
-            query = query.filter(Bill.bill_number.ilike(f'%{bill_number_search}%'))
-        if order_reference:
-            query = query.filter(Bill.vehicle_name.ilike(f'%{order_reference}%'))
+        if vehicle_number:
+            query = query.filter(Bill.vehicle_number.ilike(f'%{vehicle_number}%'))
         if payment_method:
             query = query.filter(Bill.payment_method == payment_method)
         if payment_status:
@@ -617,8 +613,8 @@ def get_all_bills():
                 'customerType': bill.customer_type,
                 'customerEmail': bill.customer_email,
                 'customerGST': bill.customer_gst,
-                'orderReference': bill.vehicle_name or '',
-                'deliveryNote': bill.vehicle_number or '',
+                'vehicleName': bill.vehicle_name,
+                'vehicleNumber': bill.vehicle_number,
                 'companyName': bill.company_name,
                 'companyGST': bill.company_gst,
                 'subtotal': round(bill.subtotal, 2),
@@ -654,7 +650,7 @@ def get_all_bills():
 def get_bill_by_id(bill_id):
     """Get detailed bill information by ID"""
     try:
-        bill = db.get_or_404(Bill, bill_id)
+        bill = Bill.query.get_or_404(bill_id)
         
         # Get payment history
         payments = Payment.query.filter_by(bill_id=bill.id).all()
@@ -664,9 +660,8 @@ def get_bill_by_id(bill_id):
             'id': item.id,
             'product_id': item.product_id,
             'product_name': item.product_name,
-            'product_code': item.product_code or '',
-            'product_category': item.product_category or '',
-            'product_unit': item.product_unit or '',
+            'product_model': item.product_model,
+            'product_type': item.product_type,
             'sell_price': item.sell_price,
             'quantity': item.quantity,
             'total': item.total,
@@ -676,8 +671,8 @@ def get_bill_by_id(bill_id):
         bill_dict = bill.to_dict()
         bill_dict['items'] = items
         bill_dict['payments'] = [p.to_dict() for p in payments]
-        bill_dict['orderReference'] = bill.vehicle_name or ''
-        bill_dict['deliveryNote'] = bill.vehicle_number or ''
+        bill_dict['vehicleName'] = bill.vehicle_name
+        bill_dict['vehicleNumber'] = bill.vehicle_number
         bill_dict['createdBy'] = bill.created_by
         bill_dict['createdByName'] = bill.created_by_name
         
@@ -728,9 +723,8 @@ def get_bill_by_number(bill_number):
             'id': item.id,
             'product_id': item.product_id,
             'product_name': item.product_name,
-            'product_code': item.product_code or '',
-            'product_category': item.product_category or '',
-            'product_unit': item.product_unit or '',
+            'product_model': item.product_model,
+            'product_type': item.product_type,
             'sell_price': item.sell_price,
             'quantity': item.quantity,
             'total': item.total,
@@ -739,8 +733,8 @@ def get_bill_by_number(bill_number):
         
         bill_dict = bill.to_dict()
         bill_dict['items'] = items
-        bill_dict['orderReference'] = bill.vehicle_name or ''
-        bill_dict['deliveryNote'] = bill.vehicle_number or ''
+        bill_dict['vehicleName'] = bill.vehicle_name
+        bill_dict['vehicleNumber'] = bill.vehicle_number
         bill_dict['createdBy'] = bill.created_by
         bill_dict['createdByName'] = bill.created_by_name
         
@@ -784,7 +778,7 @@ def get_bill_by_number(bill_number):
 def update_bill_payment(bill_id):
     """Update payment information for a bill"""
     try:
-        bill = db.get_or_404(Bill, bill_id)
+        bill = Bill.query.get_or_404(bill_id)
         data = request.get_json()
         
         # Update payment details
@@ -841,12 +835,12 @@ def update_bill_payment(bill_id):
 def cancel_bill(bill_id):
     """Cancel a bill and restore stock"""
     try:
-        bill = db.get_or_404(Bill, bill_id)
+        bill = Bill.query.get_or_404(bill_id)
         
         # Restore product quantities for items that are not completed
         for item in bill.items:
             if item.item_status != 'completed':
-                product = db.session.get(Product, item.product_id)
+                product = Product.query.get(item.product_id)
                 if product:
                     product.quantity += item.quantity
         
@@ -975,15 +969,15 @@ def get_billing_statistics():
 def void_bill_item(bill_id, item_id):
     """Void a specific item from bill and adjust stock"""
     try:
-        bill = db.get_or_404(Bill, bill_id)
-        item = db.get_or_404(BillItem, item_id)
+        bill = Bill.query.get_or_404(bill_id)
+        item = BillItem.query.get_or_404(item_id)
         
         if item.bill_id != bill.id:
             return jsonify({"error": "Item does not belong to this bill"}), 400
         
         # Only restore stock if item is not completed
         if item.item_status != 'completed':
-            product = db.session.get(Product, item.product_id)
+            product = Product.query.get(item.product_id)
             if product:
                 product.quantity += item.quantity
         
@@ -1025,9 +1019,9 @@ def get_customer_type_summary():
         ).group_by(Bill.customer_type)
         
         if start_date:
-            query = query.filter(Bill.created_at >= datetime.fromisoformat(start_date))
+            query = query.filter(Bill.created_at >= parse_iso_datetime(start_date))
         if end_date:
-            query = query.filter(Bill.created_at <= datetime.fromisoformat(end_date))
+            query = query.filter(Bill.created_at <= parse_iso_datetime(end_date))
         
         results = query.all()
         
@@ -1067,9 +1061,9 @@ def get_vehicle_summary():
         ).filter(Bill.vehicle_number.isnot(None), Bill.vehicle_number != '')
         
         if start_date:
-            query = query.filter(Bill.created_at >= datetime.fromisoformat(start_date))
+            query = query.filter(Bill.created_at >= parse_iso_datetime(start_date))
         if end_date:
-            query = query.filter(Bill.created_at <= datetime.fromisoformat(end_date))
+            query = query.filter(Bill.created_at <= parse_iso_datetime(end_date))
         
         results = query.group_by(Bill.vehicle_number, Bill.vehicle_name).order_by(func.sum(Bill.total).desc()).limit(20).all()
         
@@ -1123,22 +1117,196 @@ def get_bills_by_vehicle(vehicle_number):
     except Exception as e:
         print(f"Get bills by vehicle error: {str(e)}")
         return jsonify({"error": "Failed to fetch bills"}), 400
-# ------------------ WARRANTY — NOT APPLICABLE FOR TEXTILES ------------------
+# ==================== WARRANTY ROUTES (Simplified) ====================
+
+def _ensure_utc_datetime(value):
+    """Convert raw SQL date/datetime values (str, date, or datetime) to a naive UTC datetime."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo is not None else value
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day)
+    if isinstance(value, str):
+        text_val = value.strip()
+        if not text_val:
+            return None
+        try:
+            return parse_iso_datetime(text_val)
+        except ValueError:
+            parsed = date_parser.parse(text_val)
+            return parsed.astimezone(timezone.utc).replace(tzinfo=None) if parsed.tzinfo is not None else parsed
+    raise TypeError(f"Unsupported datetime value type: {type(value).__name__}")
+
+
+def _calculate_warranty_details(created_at, watts):
+    """Calculate warranty period, dates, and status from bill created_at and product watts."""
+    warranty_period_months = int(watts) if watts and watts > 0 else 12
+    warranty_start_date = _ensure_utc_datetime(created_at)
+
+    if warranty_start_date is None:
+        return warranty_period_months, None, None, {
+            'status': 'unknown',
+            'message': 'Warranty start date unavailable'
+        }
+
+    warranty_end_date = warranty_start_date + relativedelta(months=warranty_period_months)
+    current_date = datetime.utcnow()
+
+    if current_date <= warranty_end_date:
+        days_left = (warranty_end_date - current_date).days
+        warranty_status = {
+            'status': 'active',
+            'days_left': days_left,
+            'message': f'Warranty active. {days_left} days remaining'
+        }
+    else:
+        days_expired = (current_date - warranty_end_date).days
+        warranty_status = {
+            'status': 'expired',
+            'days_expired': days_expired,
+            'message': f'Warranty expired {days_expired} days ago'
+        }
+
+    return warranty_period_months, warranty_start_date, warranty_end_date, warranty_status
+
+
+# ------------------ WARRANTY SEARCH BY BILL NUMBER ------------------
 @billing_bp.route("/billing/warranty/search", methods=["GET"])
 def search_warranty_by_bill():
-    """Warranty not applicable for textile products"""
-    return jsonify({
-        'applicable': False,
-        'message': 'Warranty tracking is not applicable for textile products.',
-        'items': []
-    }), 200
+    """Search warranty information by bill number"""
+    try:
+        bill_number = request.args.get('bill_number')
+        
+        if not bill_number:
+            return jsonify({'error': 'Bill number is required'}), 400
+        
+        # Use raw SQL to avoid model column issues
+        # First, get the bill - using dictionary parameters
+        bill_query = """
+            SELECT id, bill_number, customer_name, customer_phone, customer_email, 
+                   created_at, total 
+            FROM bills 
+            WHERE bill_number = :bill_number
+        """
+        bill_result = db.session.execute(text(bill_query), {"bill_number": bill_number})
+        bill = bill_result.fetchone()
+        
+        if not bill:
+            return jsonify({'error': 'Bill not found'}), 404
+        
+        bill_created_at = _ensure_utc_datetime(bill[5])
+
+        # Get bill items - using dictionary parameters
+        items_query = """
+            SELECT id, product_id, product_name, product_model, 
+                   quantity, sell_price, total 
+            FROM bill_items 
+            WHERE bill_id = :bill_id
+        """
+        items_result = db.session.execute(text(items_query), {"bill_id": bill[0]})
+        items = items_result.fetchall()
+        
+        warranty_items = []
+        
+        for item in items:
+            # Get product warranty period from watts field
+            product_query = """
+                SELECT id, name, model, watts 
+                FROM products 
+                WHERE id = :product_id
+            """
+            product_result = db.session.execute(text(product_query), {"product_id": item[1]})
+            product = product_result.fetchone()
+            
+            watts = product[3] if product and len(product) > 3 else None
+            warranty_period_months, warranty_start_date, warranty_end_date, warranty_status = (
+                _calculate_warranty_details(bill_created_at, watts)
+            )
+            
+            warranty_items.append({
+                'productId': item[1],  # product_id
+                'productName': item[2],  # product_name
+                'productModel': item[3] or 'N/A',  # product_model
+                'quantity': item[4],  # quantity
+                'sellPrice': float(item[5]),  # sell_price
+                'total': float(item[6]),  # total
+                'warranty': {
+                    'warrantyPeriodMonths': warranty_period_months,
+                    'warrantyStartDate': warranty_start_date.isoformat() if warranty_start_date else None,
+                    'warrantyEndDate': warranty_end_date.isoformat() if warranty_end_date else None,
+                    'warrantyStatus': warranty_status,
+                    'isActive': warranty_status['status'] == 'active'
+                }
+            })
+        
+        # Bill information
+        bill_info = {
+            'id': bill[0],
+            'billNumber': bill[1],
+            'customerName': bill[2] or 'Walk-in Customer',
+            'customerPhone': bill[3] or '',
+            'customerEmail': bill[4] or '',
+            'billedDate': (bill_created_at.isoformat() + 'Z') if bill_created_at else None,
+            'totalAmount': float(bill[6]) if bill[6] else 0,
+            'items': warranty_items
+        }
+        
+        return jsonify(bill_info), 200
+        
+    except Exception as e:
+        print(f"Warranty search error: {str(e)}")
+        print(traceback.format_exc())
+        return jsonify({'error': str(e)}), 500
 
 
-# ------------------ WARRANTY CHECK — NOT APPLICABLE FOR TEXTILES ------------------
+# ------------------ CHECK WARRANTY FOR PRODUCT ------------------
 @billing_bp.route("/billing/warranty/check/<int:product_id>/<int:bill_id>", methods=["GET"])
 def check_product_warranty(product_id, bill_id):
-    """Warranty not applicable for textile products"""
-    return jsonify({
-        'applicable': False,
-        'message': 'Warranty tracking is not applicable for textile products.'
-    }), 200
+    """Check warranty status for a specific product in a bill"""
+    try:
+        # Get bill - using dictionary parameters
+        bill_query = """
+            SELECT id, bill_number, created_at 
+            FROM bills 
+            WHERE id = :bill_id
+        """
+        bill_result = db.session.execute(text(bill_query), {"bill_id": bill_id})
+        bill = bill_result.fetchone()
+        
+        if not bill:
+            return jsonify({'error': 'Bill not found'}), 404
+        
+        # Get product warranty period from watts field
+        product_query = """
+            SELECT id, name, model, watts 
+            FROM products 
+            WHERE id = :product_id
+        """
+        product_result = db.session.execute(text(product_query), {"product_id": product_id})
+        product = product_result.fetchone()
+        
+        if not product:
+            return jsonify({'error': 'Product not found'}), 404
+        
+        # Get warranty period from product's watts field
+        watts = product[3] if len(product) > 3 else None
+        warranty_period_months, warranty_start_date, warranty_end_date, warranty_status = (
+            _calculate_warranty_details(bill[2], watts)
+        )
+        
+        return jsonify({
+            'productId': product[0],
+            'productName': product[1],
+            'productModel': product[2] or '',
+            'billNumber': bill[1],
+            'billedDate': warranty_start_date.isoformat() if warranty_start_date else None,
+            'warrantyPeriodMonths': warranty_period_months,
+            'warrantyStartDate': warranty_start_date.isoformat() if warranty_start_date else None,
+            'warrantyEndDate': warranty_end_date.isoformat() if warranty_end_date else None,
+            'warrantyStatus': warranty_status
+        }), 200
+        
+    except Exception as e:
+        print(f"Check warranty error: {str(e)}")
+        return jsonify({'error': str(e)}), 500

@@ -10,10 +10,8 @@ import {
   FaArrowRight,
   FaEye,
 } from "react-icons/fa";
-import axios from "axios";
+import api from '../utils/api';
 import { useNavigate } from "react-router-dom";
-
-const API_BASE_URL = process.env.REACT_APP_API_URL || "http://localhost:5000";
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -55,19 +53,13 @@ const Dashboard = () => {
     
     try {
       // Fetch product statistics
-      const productStatsResponse = await axios.get(
-        `${API_BASE_URL}/api/products/statistics`
-      );
+      const productStatsResponse = await api.get('/products/statistics');
       
       // Fetch billing statistics
-      const billingStatsResponse = await axios.get(
-        `${API_BASE_URL}/api/billing/statistics`
-      );
+      const billingStatsResponse = await api.get('/billing/statistics');
       
       // Fetch low stock products (quantity < 10)
-      const lowStockResponse = await axios.get(
-        `${API_BASE_URL}/api/products?per_page=100`
-      );
+      const lowStockResponse = await api.get('/products?per_page=100');
       
       // Process data
       const productStats = productStatsResponse.data;

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import api from '../utils/api';
 import { 
   Percent, 
   Plus, 
@@ -28,8 +29,6 @@ const DiscountPage = () => {
   const [toast, setToast] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const API_BASE_URL = 'http://localhost:5000/api';
-
   useEffect(() => {
     loadRanges();
   }, []);
@@ -37,10 +36,8 @@ const DiscountPage = () => {
   const loadRanges = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${API_BASE_URL}/discounts`);
-      if (!response.ok) throw new Error('Failed to load ranges');
-      const data = await response.json();
-      setRanges(data);
+      const response = await api.get('/discounts');
+      setRanges(response.data);
     } catch (error) {
       console.error('Error loading ranges:', error);
       notify("Failed to load discount ranges", "error");
@@ -142,27 +139,11 @@ const DiscountPage = () => {
     }
 
     try {
-      const response = await fetch(`${API_BASE_URL}/discounts/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          min: mn,
-          max: mx,
-          discount: d,
-          isInfinite: isInfinite
-        })
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || 'Failed to update range');
-      }
-
-      const result = await response.json();
+      const result = await api.put(`/discounts/${id}`, { min: mn, max: mx, discount: d, isInfinite });
       
       setRanges((p) =>
         p.map((r) =>
-          r.id === id ? result.range : r
+          r.id === id ? result.data.range : r
         )
       );
       
@@ -170,7 +151,7 @@ const DiscountPage = () => {
       setEditId(null);
       notify("Range saved successfully!");
     } catch (error) {
-      notify(error.message, "error");
+      notify(error.response?.data?.error || error.message, "error");
     }
   };
 
@@ -182,19 +163,11 @@ const DiscountPage = () => {
     }
     
     try {
-      const response = await fetch(`${API_BASE_URL}/discounts/${id}`, {
-        method: 'DELETE'
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || 'Failed to delete range');
-      }
-
+      await api.delete(`/discounts/${id}`);
       setRanges((p) => p.filter((r) => r.id !== id));
       notify("Range deleted.", "warn");
     } catch (error) {
-      notify(error.message, "error");
+      notify(error.response?.data?.error || error.message, "error");
     }
   };
 
@@ -211,19 +184,8 @@ const DiscountPage = () => {
     };
     
     try {
-      const response = await fetch(`${API_BASE_URL}/discounts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newRow)
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || 'Failed to create range');
-      }
-
-      const result = await response.json();
-      const savedRow = result.range;
+      const result = await api.post('/discounts', newRow);
+      const savedRow = result.data.range;
       
       const infinityIndex = ranges.findIndex(r => r.isInfinite);
       if (infinityIndex !== -1) {
@@ -237,7 +199,7 @@ const DiscountPage = () => {
       setTimeout(() => startEdit(savedRow), 0);
       notify("New range added!");
     } catch (error) {
-      notify(error.message, "error");
+      notify(error.response?.data?.error || error.message, "error");
     }
   };
 

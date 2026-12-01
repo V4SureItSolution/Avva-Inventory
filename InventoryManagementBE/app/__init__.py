@@ -1,9 +1,11 @@
 import sys
-# Ensure UTF-8 output on Windows terminals so unicode/emoji in print() don't crash
-if hasattr(sys.stdout, 'reconfigure'):
-    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-if hasattr(sys.stderr, 'reconfigure'):
-    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+
+if sys.platform == 'win32':
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+        sys.stderr.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
 
 from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
@@ -34,11 +36,37 @@ def create_app():
     CORS(
         app,
         supports_credentials=True,
-        resources={r"/*": {"origins": "*"}},
+        origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+        methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
+        allow_headers=["Content-Type", "Authorization", "X-Requested-With", "Accept", "Origin"],
+        expose_headers=["Content-Type", "Authorization", "Content-Disposition"],
     )
 
     # Import models so Flask-Migrate detects them
     from app import models
+
+    # Auto-add new break columns to attendance table if missing
+    with app.app_context():
+        try:
+            from sqlalchemy import inspect, text
+            inspector = inspect(db.engine)
+            if 'attendance' in inspector.get_table_names():
+                columns = [c['name'] for c in inspector.get_columns('attendance')]
+                new_cols = [
+                    ('break_1_start', 'DATETIME'),
+                    ('break_1_end', 'DATETIME'),
+                    ('break_2_start', 'DATETIME'),
+                    ('break_2_end', 'DATETIME'),
+                    ('total_break_time', 'FLOAT'),
+                    ('excess_break_time', 'FLOAT')
+                ]
+                with db.engine.begin() as conn:
+                    for col_name, col_type in new_cols:
+                        if col_name not in columns:
+                            conn.execute(text(f"ALTER TABLE attendance ADD COLUMN {col_name} {col_type}"))
+                            print(f"[+] Added column {col_name} to attendance table")
+        except Exception as e:
+            print(f"Migration check info: {e}")
 
     # Register Blueprints
     from app.routes.login_routes import login_bp
@@ -70,6 +98,7 @@ def create_app():
     app.register_blueprint(user_type_bp)
     app.register_blueprint(employee_bp, url_prefix="/api")
     app.register_blueprint(attendance_bp, url_prefix="/api/attendance")
+    app.register_blueprint(salary_bp, url_prefix="/api/salary")
     app.register_blueprint(company_bp)
     app.register_blueprint(enquiry_bp, url_prefix="/api") 
     app.register_blueprint(discount_bp)
@@ -77,7 +106,6 @@ def create_app():
     app.register_blueprint(payment_tracking_bp)
     app.register_blueprint(check_permissions_bp)
     app.register_blueprint(restore_permissions_bp)
-    app.register_blueprint(salary_bp, url_prefix="/api")
 
     # Health Check Route
     @app.route('/api/health', methods=['GET'])

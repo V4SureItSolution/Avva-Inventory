@@ -1,5 +1,7 @@
-// EmployeeManager.js - Updated component with password field
-import React, { useState, useEffect } from 'react';
+// EmployeeManager.js - Updated component with password field and barcode support
+import React, { useState, useEffect, useRef } from 'react';
+import api from '../utils/api';
+import JsBarcode from 'jsbarcode';
 
 const EmployeeManager = () => {
   // State for employee list
@@ -39,8 +41,13 @@ const EmployeeManager = () => {
     address: '',
     emergency_contact: '',
     blood_group: '',
-    marital_status: ''
+    marital_status: '',
+    barcode: '',
+    monthly_salary: ''
   });
+
+  // Barcode canvas ref for live preview
+  const barcodeCanvasRef = useRef(null);
   
   // File upload state
   const [aadharFile, setAadharFile] = useState(null);
@@ -54,8 +61,6 @@ const EmployeeManager = () => {
   const [sortField, setSortField] = useState('employee_id'); // 'employee_id' | 'full_name' | 'department'
   const [sortOrder, setSortOrder] = useState('asc'); // 'asc' | 'desc'
   const [searchQuery, setSearchQuery] = useState('');
-
-  const API_BASE_URL = 'http://localhost:5000/api';
 
   const handleSort = (field) => {
     if (sortField === field) {
@@ -107,12 +112,8 @@ const EmployeeManager = () => {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch(`${API_BASE_URL}/employees`);
-      if (!response.ok) {
-        throw new Error('Failed to fetch employees');
-      }
-      const data = await response.json();
-      setEmployees(data);
+      const response = await api.get('/employees');
+      setEmployees(response.data);
     } catch (err) {
       setError('Error fetching employees: ' + err.message);
       console.error('Fetch error:', err);
@@ -124,41 +125,30 @@ const EmployeeManager = () => {
   // Fetch user types from the User Type Manager API
   const fetchUserTypes = async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/user-types`);
-      if (!response.ok) {
-        throw new Error('Failed to fetch user types');
-      }
-      const data = await response.json();
-      const userTypeNames = data.map(item => item.name);
+      const response = await api.get('/user-types');
+      const userTypeNames = response.data.map(item => item.name);
       setUserTypes(userTypeNames);
       
-      if (userTypeNames.length > 0 && !formData.user_type) {
-        setFormData(prev => ({ ...prev, user_type: userTypeNames[0] }));
+      // Always auto-select first user type if none selected
+      if (userTypeNames.length > 0) {
+        setFormData(prev => ({
+          ...prev,
+          user_type: prev.user_type || userTypeNames[0]
+        }));
       }
     } catch (err) {
       console.error('Error fetching user types:', err);
-      setUserTypes(['admin', 'employee', 'manager']);
-      if (!formData.user_type) {
-        setFormData(prev => ({ ...prev, user_type: 'employee' }));
-      }
+      // Don't set hardcoded fallbacks — let server decide valid types
+      setUserTypes([]);
     }
   };
 
   // Fetch companies from API
   const fetchCompanies = async () => {
     try {
-      console.log('Fetching companies from:', `${API_BASE_URL}/companies/list`);
-      const response = await fetch(`${API_BASE_URL}/companies/list`);
-      
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.error('Companies API error:', errorText);
-        throw new Error(`Failed to fetch companies: ${response.status}`);
-      }
-      
-      const data = await response.json();
-      console.log('Companies loaded:', data);
-      setCompanies(data);
+      const response = await api.get('/companies/list');
+      console.log('Companies loaded:', response.data);
+      setCompanies(response.data);
     } catch (err) {
       console.error('Error fetching companies:', err);
       setCompanies([]);
@@ -230,7 +220,9 @@ const EmployeeManager = () => {
       address: '',
       emergency_contact: '',
       blood_group: '',
-      marital_status: ''
+      marital_status: '',
+      barcode: '',
+      monthly_salary: ''
     });
     setAadharFile(null);
     setPanFile(null);
@@ -240,10 +232,42 @@ const EmployeeManager = () => {
     setShowEditPassword(false);
   };
 
+  // Draw barcode preview whenever barcode value changes
+  useEffect(() => {
+    const barcodeVal = formData.barcode || formData.employee_id;
+    if (!barcodeVal || !barcodeCanvasRef.current) return;
+    try {
+      JsBarcode(barcodeCanvasRef.current, barcodeVal, {
+        format: 'CODE128',
+        width: 2,
+        height: 40,
+        displayValue: true,
+        fontSize: 12,
+        margin: 4,
+        background: '#ffffff',
+        lineColor: '#000000'
+      });
+    } catch (e) {
+      // invalid character - skip
+    }
+  }, [formData.barcode, formData.employee_id]);
+
+  // Get next available barcode number
+  const getNextBarcode = () => {
+    if (employees.length === 0) return 'BC001';
+    const nums = employees
+      .map(e => e.barcode || e.employee_id || '')
+      .map(b => { const m = b.match(/(\d+)$/); return m ? parseInt(m[1]) : 0; })
+      .filter(n => n > 0);
+    const max = nums.length > 0 ? Math.max(...nums) : 0;
+    return `BC${String(max + 1).padStart(3, '0')}`;
+  };
+
   // Open form modal for add
   const openAddModal = () => {
     resetForm();
     setEditingId(null);
+    setFormData(prev => ({ ...prev, barcode: getNextBarcode() }));
     setShowFormModal(true);
   };
 
@@ -262,16 +286,28 @@ const EmployeeManager = () => {
       return;
     }
 
+    // Validate user_type is selected
+    if (!formData.user_type) {
+      alert('Please select a User Type. If no user types are shown, add one first in User Type Manager.');
+      return;
+    }
+
     setLoading(true);
     
     try {
       const formDataToSend = new FormData();
       
       Object.keys(formData).forEach(key => {
-        if (formData[key] && key !== 'employee_id') {
+        if (key === 'employee_id') return; // skip — backend auto-generates
+        if (formData[key] !== '' && formData[key] !== null && formData[key] !== undefined) {
           formDataToSend.append(key, formData[key]);
         }
       });
+      
+      // Ensure user_type is always sent
+      if (!formDataToSend.get('user_type')) {
+        formDataToSend.set('user_type', userTypes.length > 0 ? userTypes[0] : 'employee');
+      }
       
       if (aadharFile) {
         formDataToSend.append('aadhar_attachment', aadharFile);
@@ -280,28 +316,14 @@ const EmployeeManager = () => {
         formDataToSend.append('pan_attachment', panFile);
       }
       
-      let url = `${API_BASE_URL}/employees`;
-      let method = 'POST';
-      
-      if (editingId) {
-        url = `${API_BASE_URL}/employees/${editingId}`;
-        method = 'PUT';
-        if (formData.employee_id) {
-          formDataToSend.append('employee_id', formData.employee_id);
-        }
+      if (editingId && formData.employee_id) {
+        formDataToSend.append('employee_id', formData.employee_id);
       }
       
-      const response = await fetch(url, {
-        method: method,
-        body: formDataToSend
-      });
-      
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to save employee');
-      }
-      
-      const savedEmployee = await response.json();
+      const response = editingId
+        ? await api.put(`/employees/${editingId}`, formDataToSend, { headers: { 'Content-Type': 'multipart/form-data' } })
+        : await api.post('/employees', formDataToSend, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const savedEmployee = response.data;
       
       if (editingId) {
         setEmployees(employees.map(emp => emp.id === editingId ? savedEmployee : emp));
@@ -314,7 +336,8 @@ const EmployeeManager = () => {
       alert(`Employee ${editingId ? 'updated' : 'added'} successfully!`);
       
     } catch (err) {
-      alert('Error: ' + err.message);
+      const errorMsg = err.response?.data?.error || err.response?.data?.message || err.message;
+      alert('Error: ' + errorMsg);
       console.error('Save error:', err);
     } finally {
       setLoading(false);
@@ -347,7 +370,9 @@ const EmployeeManager = () => {
       address: employee.address || '',
       emergency_contact: employee.emergency_contact || '',
       blood_group: employee.blood_group || '',
-      marital_status: employee.marital_status || ''
+      marital_status: employee.marital_status || '',
+      barcode: employee.barcode || employee.employee_id || '',
+      monthly_salary: employee.monthly_salary || ''
     });
     setExistingFiles({
       aadhar_attachment: employee.aadhar_attachment,
@@ -368,14 +393,7 @@ const EmployeeManager = () => {
     
     setLoading(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/employees/${employeeToDelete}`, {
-        method: 'DELETE',
-      });
-      
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to delete employee');
-      }
+      await api.delete(`/employees/${employeeToDelete}`);
       
       setEmployees(employees.filter(emp => emp.id !== employeeToDelete));
       alert('Employee deleted successfully!');
@@ -387,7 +405,8 @@ const EmployeeManager = () => {
       setShowDeleteConfirm(false);
       setEmployeeToDelete(null);
     } catch (err) {
-      alert('Error: ' + err.message);
+      const errorMsg = err.response?.data?.error || err.response?.data?.message || err.message;
+      alert('Error: ' + errorMsg);
       console.error('Delete error:', err);
     } finally {
       setLoading(false);
@@ -399,12 +418,8 @@ const EmployeeManager = () => {
     if (!filename) return;
     
     try {
-      const response = await fetch(`${API_BASE_URL}/download/${filename}`);
-      if (!response.ok) {
-        throw new Error('File not found');
-      }
-      
-      const blob = await response.blob();
+      const response = await api.get(`/download/${filename}`, { responseType: 'blob' });
+      const blob = response.data;
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -559,6 +574,7 @@ const EmployeeManager = () => {
                     <th style={styles.tableHeader}>User Type</th>
                     <th style={styles.tableHeader}>Phone</th>
                     <th style={styles.tableHeader}>DOJ</th>
+                    <th style={styles.tableHeader}>Barcode</th>
                     <th style={styles.tableHeader}>Documents</th>
                     <th style={styles.tableHeader}>Actions</th>
                   </tr>
@@ -587,6 +603,11 @@ const EmployeeManager = () => {
                       </td>
                       <td style={styles.tableCell}>{employee.phone_number || '-'}</td>
                       <td style={styles.tableCell}>{employee.date_of_joining || '-'}</td>
+                      <td style={styles.tableCell}>
+                        <span style={{ fontFamily: 'monospace', fontSize: '11px', color: '#38bdf8', background: '#0f172a', padding: '2px 6px', borderRadius: '4px' }}>
+                          {employee.employee_id}
+                        </span>
+                      </td>
                       <td style={styles.tableCell}>
                         {employee.aadhar_attachment && (
                           <button
@@ -723,9 +744,13 @@ const EmployeeManager = () => {
                         type="tel"
                         name="phone_number"
                         value={formData.phone_number}
-                        onChange={handleInputChange}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/\D/g, '').slice(0, 10);
+                          setFormData(prev => ({ ...prev, phone_number: val }));
+                        }}
                         style={styles.input}
-                        placeholder="+91 9876543210"
+                        placeholder="9876543210"
+                        maxLength={10}
                       />
                     </div>
                     
@@ -781,6 +806,22 @@ const EmployeeManager = () => {
                   <div style={styles.formSection}>
                     <h3 style={styles.sectionTitle}>Employment Details</h3>
                     
+                    <div style={styles.formGroup}>
+                      <label style={styles.label}>User Type *</label>
+                      <select
+                        name="user_type"
+                        value={formData.user_type}
+                        onChange={handleInputChange}
+                        style={styles.input}
+                        required
+                      >
+                        <option value="">Select User Type</option>
+                        {userTypes.map(ut => (
+                          <option key={ut} value={ut}>{ut}</option>
+                        ))}
+                      </select>
+                    </div>
+
                     <div style={styles.formGroup}>
                       <label style={styles.label}>Department</label>
                       <input
@@ -853,6 +894,39 @@ const EmployeeManager = () => {
                         style={styles.input}
                         placeholder="Name: Phone Number"
                       />
+                    </div>
+
+                    <div style={styles.formGroup}>
+                      <label style={styles.label}>Monthly Salary (₹)</label>
+                      <input
+                        type="number"
+                        name="monthly_salary"
+                        value={formData.monthly_salary}
+                        onChange={handleInputChange}
+                        style={styles.input}
+                        placeholder="e.g. 25000"
+                        min="0"
+                      />
+                    </div>
+
+                    {/* Barcode Field */}
+                    <div style={styles.formGroup}>
+                      <label style={styles.label}>Barcode / Scan Code</label>
+                      <input
+                        type="text"
+                        name="barcode"
+                        value={formData.barcode}
+                        onChange={handleInputChange}
+                        style={styles.input}
+                        placeholder={`Auto: ${formData.employee_id || 'e.g. EMP001'}`}
+                      />
+                      <small style={styles.helperText}>Leave blank to use Employee ID as barcode</small>
+                      {/* Live Barcode Preview */}
+                      {(formData.barcode || formData.employee_id) && (
+                        <div style={{ marginTop: '10px', backgroundColor: '#fff', padding: '8px', borderRadius: '6px', display: 'inline-block', boxShadow: '0 2px 8px rgba(0,0,0,0.4)' }}>
+                          <canvas ref={barcodeCanvasRef} />
+                        </div>
+                      )}
                     </div>
                   </div>
                   
@@ -1012,6 +1086,41 @@ const EmployeeManager = () => {
                   <div style={styles.detailItem}>
                     <label style={styles.detailLabel}>Emergency Contact:</label>
                     <span style={styles.detailValue}>{selectedEmployee.emergency_contact || '-'}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div style={styles.detailSection}>
+                <h3 style={styles.detailSectionTitle}>Barcode / ID Card</h3>
+                <div style={{ display: 'flex', gap: '20px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ marginBottom: '6px' }}>
+                      <span style={styles.detailLabel}>Employee ID: </span>
+                      <span style={{ fontFamily: 'monospace', fontSize: '15px', color: '#38bdf8', fontWeight: 'bold' }}>
+                        {selectedEmployee.employee_id}
+                      </span>
+                    </div>
+                    {/* Barcode Image */}
+                    <div style={{ backgroundColor: '#fff', padding: '8px', borderRadius: '6px', display: 'inline-block', boxShadow: '0 2px 8px rgba(0,0,0,0.4)' }}>
+                      <img
+                        src={`https://bwipjs-api.metafloor.com/?bcid=code128&text=${encodeURIComponent(selectedEmployee.employee_id)}&scale=2&height=12&alttext=0`}
+                        alt="Barcode"
+                        style={{ height: '40px', display: 'block' }}
+                        onError={e => e.target.style.display = 'none'}
+                      />
+                      <div style={{ fontSize: '11px', color: '#000', fontWeight: 'bold', textAlign: 'center', letterSpacing: '2px', marginTop: '2px' }}>
+                        {selectedEmployee.employee_id}
+                      </div>
+                    </div>
+                  </div>
+                  {/* QR Code */}
+                  <div style={{ backgroundColor: '#fff', padding: '6px', borderRadius: '6px', boxShadow: '0 2px 8px rgba(0,0,0,0.4)' }}>
+                    <img
+                      src={`https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent(selectedEmployee.employee_id)}`}
+                      alt="QR Code"
+                      style={{ width: '80px', height: '80px', display: 'block' }}
+                    />
+                    <div style={{ fontSize: '9px', color: '#000', textAlign: 'center' }}>QR Code</div>
                   </div>
                 </div>
               </div>
@@ -1562,53 +1671,6 @@ const styles = {
   }
 };
 
-// Add animation keyframes
-const styleSheet = document.createElement("style");
-styleSheet.textContent = `
-  @keyframes fadeIn {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-  
-  @keyframes slideUp {
-    from {
-      transform: translateY(50px);
-      opacity: 0;
-    }
-    to {
-      transform: translateY(0);
-      opacity: 1;
-    }
-  }
-  
-  button:hover:not(:disabled) {
-    opacity: 0.85;
-    transform: translateY(-1px);
-  }
-  
-  button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  
-  input:focus, textarea:focus, select:focus {
-    border-color: #4c9aff;
-    box-shadow: 0 0 0 2px rgba(76, 154, 255, 0.2);
-    outline: none;
-  }
-  
-  tr:hover {
-    background-color: #0f132e;
-  }
-  
-  .modal-close:hover {
-    color: #ff6b6b;
-  }
-  
-  .eye-button:hover {
-    background-color: #3a3f5a;
-  }
-`;
-document.head.appendChild(styleSheet);
+// Styles are injected via JSX style tag in the component
 
 export default EmployeeManager;

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import api from '../utils/api';
 import { useNavigate } from 'react-router-dom';
 
 const UserTypeManager = () => {
@@ -15,9 +16,6 @@ const UserTypeManager = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // API base URL - adjust according to your backend
-  const API_BASE_URL = 'http://localhost:5000/api';
-
   // Fetch all user types on component mount
   useEffect(() => {
     fetchUserTypes();
@@ -28,12 +26,8 @@ const UserTypeManager = () => {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch(`${API_BASE_URL}/user-types`);
-      if (!response.ok) {
-        throw new Error('Failed to fetch user types');
-      }
-      const data = await response.json();
-      setUserTypes(data);
+      const response = await api.get('/user-types');
+      setUserTypes(response.data);
     } catch (err) {
       setError('Error fetching user types: ' + err.message);
       console.error('Fetch error:', err);
@@ -54,20 +48,8 @@ const UserTypeManager = () => {
 
     setLoading(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/user-types`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ name: trimmedValue }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to add user type');
-      }
-
-      const newUserType = await response.json();
+      const response = await api.post('/user-types', { name: trimmedValue });
+      const newUserType = response.data;
       setUserTypes([...userTypes, newUserType]);
       
       // Auto-set as active role for configuration
@@ -76,7 +58,8 @@ const UserTypeManager = () => {
       setUserTypeInput('');
       alert(`User Type "${trimmedValue}" added. Role is now active for configuration.`);
     } catch (err) {
-      alert('Error: ' + err.message);
+      const errorMsg = err.response?.data?.error || err.response?.data?.message || err.message;
+      alert('Error: ' + errorMsg);
       console.error('Add error:', err);
     } finally {
       setLoading(false);
@@ -94,27 +77,16 @@ const UserTypeManager = () => {
 
     setLoading(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/user-types/${id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ name: trimmedValue }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to update user type');
-      }
-
-      const updatedUserType = await response.json();
+      const response = await api.put(`/user-types/${id}`, { name: trimmedValue });
+      const updatedUserType = response.data;
       setUserTypes(userTypes.map(type =>
         type.id === id ? updatedUserType : type
       ));
       setEditingId(null);
       setEditValue('');
     } catch (err) {
-      alert('Error: ' + err.message);
+      const errorMsg = err.response?.data?.error || err.response?.data?.message || err.message;
+      alert('Error: ' + errorMsg);
       console.error('Update error:', err);
     } finally {
       setLoading(false);
@@ -138,18 +110,11 @@ const UserTypeManager = () => {
     if (window.confirm('Are you sure you want to delete this user type?')) {
       setLoading(true);
       try {
-        const response = await fetch(`${API_BASE_URL}/user-types/${id}`, {
-          method: 'DELETE',
-        });
-
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error || 'Failed to delete user type');
-        }
-
+        await api.delete(`/user-types/${id}`);
         setUserTypes(userTypes.filter(type => type.id !== id));
       } catch (err) {
-        alert('Error: ' + err.message);
+        const errorMsg = err.response?.data?.error || err.response?.data?.message || err.message;
+        alert('Error: ' + errorMsg);
         console.error('Delete error:', err);
       } finally {
         setLoading(false);
@@ -477,26 +442,5 @@ const styles = {
     color: 'white'
   }
 };
-
-// Add hover effects
-const styleSheet = document.createElement("style");
-styleSheet.textContent = `
-  button:hover:not(:disabled) {
-    opacity: 0.85;
-    transform: translateY(-1px);
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  input:focus {
-    border-color: #4c9aff;
-    box-shadow: 0 0 0 2px rgba(76, 154, 255, 0.2);
-  }
-  tr:hover {
-    background-color: #0f132e;
-  }
-`;
-document.head.appendChild(styleSheet);
 
 export default UserTypeManager;

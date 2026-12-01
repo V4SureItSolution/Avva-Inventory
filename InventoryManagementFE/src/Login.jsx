@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FaEye, FaEyeSlash } from "react-icons/fa";
 import logo from "./assets/logo.jpeg";
+import { API_BASE_URL } from "./utils/api";
 
 const Login = () => {
   const navigate = useNavigate();
@@ -28,7 +29,7 @@ const Login = () => {
     try {
       // First try employee login
       console.log("Attempting employee login...");
-      const employeeResponse = await fetch("http://localhost:5000/api/auth/login", {
+      const employeeResponse = await fetch(`${API_BASE_URL}/auth/login`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -45,6 +46,11 @@ const Login = () => {
       if (employeeResponse.ok && employeeData.user) {
         // Employee login successful
         console.log("Employee login successful:", employeeData);
+
+        // Save JWT token
+        if (employeeData.access_token) {
+          localStorage.setItem("access_token", employeeData.access_token);
+        }
 
         // Store user details in localStorage
         localStorage.setItem("user", JSON.stringify(employeeData.user));
@@ -66,7 +72,7 @@ const Login = () => {
 
       // If employee login fails, try the old login endpoint
       console.log("Employee login failed, trying old login endpoint...");
-      const oldResponse = await fetch("http://localhost:5000/api/login", {
+      const oldResponse = await fetch(`${API_BASE_URL}/login`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -87,6 +93,11 @@ const Login = () => {
 
       // Standard login successful
       console.log("Standard login successful:", oldData);
+
+      // Save JWT token
+      if (oldData.access_token) {
+        localStorage.setItem("access_token", oldData.access_token);
+      }
 
       // Store user details in localStorage with proper structure
       const userData = oldData.user || oldData;
@@ -127,7 +138,7 @@ const Login = () => {
     <div style={styles.container}>
       <form style={styles.form} onSubmit={handleSubmit}>
         <div style={styles.logoContainer}>
-          <img src={logo} alt="RV Textiles Logo" style={styles.logo} />
+          <img src={logo} alt="Avva Inventory Logo" style={styles.logo} />
         </div>
         <h2 style={styles.title}></h2>
         <h2 style={styles.title}></h2>

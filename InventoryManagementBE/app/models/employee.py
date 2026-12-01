@@ -31,6 +31,10 @@ class Employee(db.Model):
     blood_group = db.Column(db.String(5))
     marital_status = db.Column(db.String(20))
     
+    # Barcode and Salary details
+    barcode = db.Column(db.String(100), unique=True, index=True)
+    monthly_salary = db.Column(db.Float, default=0.0)
+
     # Document attachments
     aadhar_attachment = db.Column(db.String(255))
     pan_attachment = db.Column(db.String(255))
@@ -52,7 +56,6 @@ class Employee(db.Model):
             'employee_id': self.employee_id,
             'full_name': self.full_name,
             'email': self.email,
-            # Don't include password_hash in dictionary
             'phone_number': self.phone_number,
             'department': self.department,
             'designation': self.designation,
@@ -60,6 +63,8 @@ class Employee(db.Model):
             'current_company': self.current_company,
             'company_id': self.company_id,
             'user_type': self.user_type,
+            'barcode': self.barcode or f"EMP-BAR-{self.employee_id}",
+            'monthly_salary': self.monthly_salary or 0.0,
             'aadhar_card_number': self.aadhar_card_number,
             'pan_card_number': self.pan_card_number,
             'address': self.address,

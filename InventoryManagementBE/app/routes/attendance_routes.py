@@ -7,44 +7,8 @@ from app import db
 from app.models import Attendance, Employee
 import logging
 
-from flask_cors import CORS
-
 attendance_bp = Blueprint('attendance', __name__)
-CORS(attendance_bp)
 logger = logging.getLogger(__name__)
-
-
-def find_employee(data_or_args, current_user_id=None):
-    """
-    Robustly find an employee.
-    Priority 1: Match by email (prevents id collisions between login table and employees table)
-    Priority 2: Match by string employee_id (e.g. 'EMP001')
-    Priority 3: Match by integer primary key id if email is not provided
-    """
-    employee = None
-    email = data_or_args.get('email')
-    emp_id = data_or_args.get('employee_id')
-
-    # 1. Match by email first (most accurate for user account lookup)
-    if email:
-        employee = Employee.query.filter_by(email=email).first()
-
-    # 2. Match by string employee_id (e.g. 'EMP001')
-    if not employee and emp_id:
-        employee = Employee.query.filter_by(employee_id=str(emp_id)).first()
-
-    # 3. Match by numeric primary key ID
-    if not employee and emp_id:
-        try:
-            employee = db.session.get(Employee, int(emp_id))
-        except (ValueError, TypeError):
-            employee = None
-
-    # 4. Fallback to JWT user identity
-    if not employee and current_user_id:
-        employee = Employee.query.filter_by(id=current_user_id).first()
-
-    return employee
 
 
 # ✅ Check In - Simple check-in without location/device
@@ -57,6 +21,7 @@ def check_in():
         
         logger.info(f"Check-in request data: {data}")
         
+        # Try to get JWT if provided (optional)
         try:
             verify_jwt_in_request(optional=True)
             current_user_id = get_jwt_identity()
@@ -64,10 +29,21 @@ def check_in():
         except:
             pass
         
-        employee = find_employee(data, current_user_id)
+        # Get employee by user_id, employee_id, or email
+        employee = None
+        if 'employee_id' in data:
+            logger.info(f"Looking for employee by ID: {data['employee_id']}")
+            employee = Employee.query.get(data['employee_id'])
+        elif 'email' in data:
+            logger.info(f"Looking for employee by email: {data['email']}")
+            employee = Employee.query.filter_by(email=data['email']).first()
+        elif current_user_id:
+            logger.info(f"Looking for employee by user ID: {current_user_id}")
+            employee = Employee.query.filter_by(id=current_user_id).first()
         
         if not employee:
             logger.error(f"Employee not found. Data: {data}, Current User ID: {current_user_id}")
+            # Debug: return all employees for troubleshooting
             all_employees = Employee.query.all()
             return jsonify({
                 'error': 'Employee not found. Please provide employee_id or email in request body.',
@@ -77,7 +53,7 @@ def check_in():
         
         today = date.today()
         
-        # Query today's attendance record
+        # Check if already checked in today
         existing_attendance = Attendance.query.filter(
             and_(
                 Attendance.employee_id == employee.id,
@@ -85,13 +61,13 @@ def check_in():
             )
         ).first()
         
-        # Create or update attendance record (allows re-checking in multiple times per day)
+        if existing_attendance and existing_attendance.check_in_time:
+            return jsonify({'error': 'Already checked in today'}), 400
+        
+        # Create or update attendance record
         if existing_attendance:
             attendance = existing_attendance
             attendance.check_in_time = datetime.now()
-            attendance.check_out_time = None  # Reset check-out for new punch session
-            attendance.total_hours = 0.0
-            attendance.overtime = 0.0
             attendance.status = 'present'
         else:
             attendance = Attendance(
@@ -123,13 +99,21 @@ def check_out():
         data = request.get_json() or {}
         current_user_id = None
         
+        # Try to get JWT if provided (optional)
         try:
             verify_jwt_in_request(optional=True)
             current_user_id = get_jwt_identity()
         except:
             pass
         
-        employee = find_employee(data, current_user_id)
+        # Get employee
+        employee = None
+        if 'employee_id' in data:
+            employee = Employee.query.get(data['employee_id'])
+        elif 'email' in data:
+            employee = Employee.query.filter_by(email=data['email']).first()
+        elif current_user_id:
+            employee = Employee.query.filter_by(id=current_user_id).first()
         
         if not employee:
             return jsonify({'error': 'Employee not found. Please provide employee_id or email in request body.'}), 404
@@ -144,9 +128,12 @@ def check_out():
         ).first()
         
         if not attendance or not attendance.check_in_time:
-            return jsonify({'error': 'No check-in record found for today. Please check in first.'}), 404
+            return jsonify({'error': 'No check-in record found for today'}), 404
         
-        # Set or update check-out time
+        if attendance.check_out_time:
+            return jsonify({'error': 'Already checked out today'}), 400
+        
+        # Set check-out time
         attendance.check_out_time = datetime.now()
         
         # Calculate total hours
@@ -154,11 +141,10 @@ def check_out():
             time_diff = attendance.check_out_time - attendance.check_in_time
             attendance.total_hours = round(time_diff.total_seconds() / 3600, 2)
             
+            # Calculate overtime (assuming 8 hours standard workday)
             standard_hours = 8
             if attendance.total_hours > standard_hours:
                 attendance.overtime = round(attendance.total_hours - standard_hours, 2)
-            else:
-                attendance.overtime = 0.0
         
         attendance.status = 'present'
         db.session.commit()
@@ -181,13 +167,22 @@ def get_today_attendance():
     try:
         current_user_id = None
         
+        # Try to get JWT if provided (optional)
         try:
             verify_jwt_in_request(optional=True)
             current_user_id = get_jwt_identity()
         except:
             pass
         
-        employee = find_employee(request.args, current_user_id)
+        employee_id = request.args.get('employee_id')
+        
+        # Get employee
+        if employee_id:
+            employee = Employee.query.get(employee_id)
+        elif current_user_id:
+            employee = Employee.query.filter_by(id=current_user_id).first()
+        else:
+            return jsonify({'error': 'Please provide employee_id as query parameter or JWT token'}), 400
         
         if not employee:
             return jsonify({'error': 'Employee not found'}), 404
@@ -206,7 +201,7 @@ def get_today_attendance():
         else:
             return jsonify({
                 'employee_id': employee.id,
-                'employee_name': employee.full_name,
+                'employee_name': employee.name,
                 'date': today.isoformat(),
                 'check_in_time': None,
                 'check_out_time': None,
@@ -226,13 +221,22 @@ def get_attendance_history():
     try:
         current_user_id = None
         
+        # Try to get JWT if provided (optional)
         try:
             verify_jwt_in_request(optional=True)
             current_user_id = get_jwt_identity()
         except:
             pass
         
-        employee = find_employee(request.args, current_user_id)
+        employee_id = request.args.get('employee_id')
+        
+        # Get employee
+        if employee_id:
+            employee = Employee.query.get(employee_id)
+        elif current_user_id:
+            employee = Employee.query.filter_by(id=current_user_id).first()
+        else:
+            return jsonify({'error': 'Please provide employee_id as query parameter or JWT token'}), 400
         
         if not employee:
             return jsonify({'error': 'Employee not found'}), 404
@@ -284,13 +288,22 @@ def get_monthly_summary():
     try:
         current_user_id = None
         
+        # Try to get JWT if provided (optional)
         try:
             verify_jwt_in_request(optional=True)
             current_user_id = get_jwt_identity()
         except:
             pass
         
-        employee = find_employee(request.args, current_user_id)
+        employee_id = request.args.get('employee_id')
+        
+        # Get employee
+        if employee_id:
+            employee = Employee.query.get(employee_id)
+        elif current_user_id:
+            employee = Employee.query.filter_by(id=current_user_id).first()
+        else:
+            return jsonify({'error': 'Please provide employee_id as query parameter or JWT token'}), 400
         
         if not employee:
             return jsonify({'error': 'Employee not found'}), 404
@@ -298,12 +311,12 @@ def get_monthly_summary():
         year = request.args.get('year', datetime.now().year, type=int)
         month = request.args.get('month', datetime.now().month, type=int)
         
-        # Get attendance for the month
+        # Get attendance for the month (SQLite-compatible strftime)
         attendances = Attendance.query.filter(
             and_(
                 Attendance.employee_id == employee.id,
-                func.year(Attendance.date) == year,
-                func.month(Attendance.date) == month
+                func.strftime('%Y', Attendance.date) == str(year),
+                func.strftime('%m', Attendance.date) == f"{month:02d}"
             )
         ).all()
         
@@ -366,7 +379,7 @@ def update_attendance(attendance_id):
     try:
         data = request.get_json()
         
-        attendance = db.session.get(Attendance, attendance_id)
+        attendance = Attendance.query.get(attendance_id)
         if not attendance:
             return jsonify({'error': 'Attendance record not found'}), 404
         
@@ -402,138 +415,320 @@ def update_attendance(attendance_id):
         return jsonify({'error': str(e)}), 500
 
 
-# ✅ Company Summary for Admin (Total, Present, Absent, On Leave, Today Summary Details)
-@attendance_bp.route('/summary', methods=['GET'])
-def get_attendance_summary():
-    """Get overall company attendance stats and detailed today's summary for Admin"""
-    try:
-        today = date.today()
-        all_employees = Employee.query.all()
-        total_employees = len(all_employees)
-        
-        # Fetch today's attendance records for all employees
-        today_records = Attendance.query.filter(Attendance.date == today).all()
-        attendance_map = {att.employee_id: att for att in today_records}
-        
-        present_count = 0
-        on_leave_count = 0
-        absent_count = 0
-        
-        summary_list = []
-        on_leave_list = []
-        
-        for emp in all_employees:
-            att = attendance_map.get(emp.id)
-            if att:
-                status = att.status or ('present' if att.check_in_time else 'absent')
-                check_in_time = att.check_in_time.isoformat() if att.check_in_time else None
-                check_out_time = att.check_out_time.isoformat() if att.check_out_time else None
-                total_hours = att.total_hours or 0.0
-                notes = att.notes
-                att_id = att.id
-            else:
-                status = 'absent'
-                check_in_time = None
-                check_out_time = None
-                total_hours = 0.0
-                notes = None
-                att_id = None
-                
-            if status == 'on_leave':
-                on_leave_count += 1
-            elif status in ['present', 'late'] or check_in_time:
-                present_count += 1
-            else:
-                absent_count += 1
-                
-            item = {
-                'id': emp.id,
-                'employee_id': emp.employee_id,
-                'full_name': emp.full_name,
-                'email': emp.email,
-                'department': emp.department or 'N/A',
-                'designation': emp.designation or 'N/A',
-                'check_in_time': check_in_time,
-                'check_out_time': check_out_time,
-                'total_hours': total_hours,
-                'status': status,
-                'notes': notes,
-                'attendance_id': att_id
-            }
-            
-            summary_list.append(item)
-            if status == 'on_leave':
-                on_leave_list.append(item)
-                
-        return jsonify({
-            'total_employees': total_employees,
-            'present_employees': present_count,
-            'absent_employees': absent_count,
-            'on_leave_employees': on_leave_count,
-            'today_summary': summary_list,
-            'employees_on_leave': on_leave_list
-        }), 200
-    except Exception as e:
-        logger.error(f"Error fetching summary: {str(e)}")
-        return jsonify({'error': str(e)}), 500
-
-
-# ✅ Mark Leave / Update Status (Admin)
-@attendance_bp.route('/mark-leave', methods=['POST'])
-def mark_leave():
-    """Mark an employee as on leave, present, or absent for today or a specific date"""
+# ✅ Scan Barcode for Instant Attendance Check-In / Check-Out
+@attendance_bp.route('/scan-barcode', methods=['POST'])
+def scan_barcode():
+    """Barcode / QR Code scanner instant check-in / check-out"""
+    import json, re
     try:
         data = request.get_json() or {}
-        emp_id = data.get('employee_id')
-        target_date_str = data.get('date')
-        notes = data.get('notes', '')
-        status = data.get('status', 'on_leave')
+        raw_code = str(data.get('barcode', '') or data.get('employee_id', '')).strip()
         
-        if not emp_id:
-            return jsonify({'error': 'Employee ID is required'}), 400
-            
-        employee = Employee.query.filter(
-            (Employee.id == emp_id) | (Employee.employee_id == str(emp_id))
-        ).first()
+        if not raw_code:
+            return jsonify({'error': 'Please scan a valid Barcode / QR Code'}), 400
+
+        # ─── Strip Code-39 start/stop asterisks & whitespace ───────────────
+        # Hardware barcode scanners using Code-39 format wrap codes with *...*
+        # e.g.  *EMP001*  →  EMP001
+        cleaned_code = raw_code.strip('* \t\r\n')
         
+        code = cleaned_code
+        # Decode JSON encoded QR payloads if applicable
+        if code.startswith('{') and code.endswith('}'):
+            try:
+                parsed = json.loads(code)
+                code = str(
+                    parsed.get('employee_id') or
+                    parsed.get('id') or
+                    parsed.get('barcode') or
+                    parsed.get('code') or
+                    cleaned_code
+                ).strip().strip('*')
+            except Exception:
+                pass
+
+        logger.info(f"Scan-barcode: raw='{raw_code}'  cleaned='{code}'")
+
+        # ─── Match employee: try all reasonable fields ──────────────────────
+        code_lower = code.lower()
+        employee = (
+            Employee.query.filter(func.lower(Employee.employee_id) == code_lower).first() or
+            Employee.query.filter(func.lower(Employee.barcode) == code_lower).first() or
+            Employee.query.filter(func.lower(Employee.barcode) == f"emp-bar-{code_lower}").first() or
+            Employee.query.filter(func.lower(Employee.employee_id) == raw_code.strip('* \t\r\n').lower()).first() or
+            Employee.query.filter(func.lower(Employee.barcode) == raw_code.strip('* \t\r\n').lower()).first()
+        )
+
+        # Also check without special characters
         if not employee:
-            return jsonify({'error': 'Employee not found'}), 404
-            
-        target_date = datetime.strptime(target_date_str, '%Y-%m-%d').date() if target_date_str else date.today()
+            clean_digits = re.sub(r'[^a-zA-Z0-9]', '', code).lower()
+            if clean_digits:
+                for emp in Employee.query.all():
+                    emp_clean_id = re.sub(r'[^a-zA-Z0-9]', '', emp.employee_id or '').lower()
+                    emp_clean_bar = re.sub(r'[^a-zA-Z0-9]', '', emp.barcode or '').lower()
+                    if clean_digits in [emp_clean_id, emp_clean_bar] or (emp_clean_id and emp_clean_id.endswith(clean_digits)) or (emp_clean_bar and emp_clean_bar.endswith(clean_digits)):
+                        employee = emp
+                        break
+
+        # Numeric fallback – match primary key
+        if not employee and code.isdigit():
+            employee = db.session.get(Employee, int(code))
+
+        if not employee:
+            return jsonify({
+                'error': f'No employee found for scanned code "{code}". '
+                         f'Please make sure the employee is registered and the barcode matches their Employee ID.'
+            }), 404
         
+        today = date.today()
+        now = datetime.now()
+        
+        # Find attendance record for today
         attendance = Attendance.query.filter(
             and_(
                 Attendance.employee_id == employee.id,
-                Attendance.date == target_date
+                Attendance.date == today
             )
         ).first()
         
-        if attendance:
-            attendance.status = status
-            if notes:
-                attendance.notes = notes
-            if status == 'on_leave':
-                attendance.check_in_time = None
-                attendance.check_out_time = None
-                attendance.total_hours = 0.0
-        else:
+        scan_action = "check_in"
+        message = ""
+        
+        if not attendance:
+            # Step 1: Check-In
             attendance = Attendance(
                 employee_id=employee.id,
-                date=target_date,
-                status=status,
-                notes=notes
+                date=today,
+                check_in_time=now,
+                status='present'
             )
             db.session.add(attendance)
+            scan_action = "check_in"
+            message = f"Check-In successful for {employee.full_name}"
+
+        elif not attendance.check_in_time:
+            # Step 1 Fallback: Check-In
+            attendance.check_in_time = now
+            attendance.status = 'present'
+            scan_action = "check_in"
+            message = f"Check-In successful for {employee.full_name}"
+
+        elif not attendance.break_1_start:
+            # Step 2: Break 1 Start
+            attendance.break_1_start = now
+            scan_action = "break_1_start"
+            message = f"Break 1 Started for {employee.full_name} at {now.strftime('%I:%M %p')}"
+
+        elif not attendance.break_1_end:
+            # Step 3: Break 1 End
+            attendance.break_1_end = now
+            scan_action = "break_1_end"
+            b1_mins = round((now - attendance.break_1_start).total_seconds() / 60.0, 2)
+            b1_excess = max(0.0, round(b1_mins - 15.0, 2))
+            attendance.total_break_time = b1_mins
+            attendance.excess_break_time = b1_excess
+            message = f"Break 1 Completed for {employee.full_name} ({b1_mins} mins)"
+            if b1_excess > 0:
+                message += f" [Excess: {b1_excess} mins]"
+
+        elif not attendance.break_2_start:
+            # Step 4: Break 2 Start
+            attendance.break_2_start = now
+            scan_action = "break_2_start"
+            message = f"Break 2 Started for {employee.full_name} at {now.strftime('%I:%M %p')}"
+
+        elif not attendance.break_2_end:
+            # Step 5: Break 2 End
+            attendance.break_2_end = now
+            scan_action = "break_2_end"
+            
+            b1_mins = round((attendance.break_1_end - attendance.break_1_start).total_seconds() / 60.0, 2) if attendance.break_1_start and attendance.break_1_end else 0.0
+            b1_excess = max(0.0, round(b1_mins - 15.0, 2))
+            
+            b2_mins = round((now - attendance.break_2_start).total_seconds() / 60.0, 2)
+            b2_excess = max(0.0, round(b2_mins - 15.0, 2))
+            
+            attendance.total_break_time = round(b1_mins + b2_mins, 2)
+            attendance.excess_break_time = round(b1_excess + b2_excess, 2)
+            message = f"Break 2 Completed for {employee.full_name} ({b2_mins} mins)"
+            if b2_excess > 0:
+                message += f" [Excess: {b2_excess} mins]"
+
+        elif not attendance.check_out_time:
+            # Step 6: Check-Out
+            attendance.check_out_time = now
+            scan_action = "check_out"
+            
+            total_elapsed_seconds = (now - attendance.check_in_time).total_seconds()
+            total_break_seconds = (attendance.total_break_time or 0.0) * 60.0
+            net_working_seconds = max(0.0, total_elapsed_seconds - total_break_seconds)
+            
+            attendance.total_hours = round(net_working_seconds / 3600.0, 2)
+            standard_hours = 8.0
+            if attendance.total_hours > standard_hours:
+                attendance.overtime = round(attendance.total_hours - standard_hours, 2)
+            message = f"Check-Out successful for {employee.full_name} (Net Working Hours: {attendance.total_hours} hrs)"
+            
+        else:
+            scan_action = "already_completed"
+            message = f"{employee.full_name} has already completed Check-In, Breaks, and Check-Out for today."
             
         db.session.commit()
+        
+        att_dict = attendance.to_dict()
+        att_dict['entry_date'] = attendance.date.strftime('%d %b %Y') if attendance.date else None
+        att_dict['entry_time'] = attendance.check_in_time.strftime('%I:%M:%S %p') if attendance.check_in_time else None
+        att_dict['b1_start_time'] = attendance.break_1_start.strftime('%I:%M:%S %p') if attendance.break_1_start else None
+        att_dict['b1_end_time'] = attendance.break_1_end.strftime('%I:%M:%S %p') if attendance.break_1_end else None
+        att_dict['b2_start_time'] = attendance.break_2_start.strftime('%I:%M:%S %p') if attendance.break_2_start else None
+        att_dict['b2_end_time'] = attendance.break_2_end.strftime('%I:%M:%S %p') if attendance.break_2_end else None
+        att_dict['exit_date'] = attendance.date.strftime('%d %b %Y') if attendance.check_out_time else None
+        att_dict['exit_time'] = attendance.check_out_time.strftime('%I:%M:%S %p') if attendance.check_out_time else None
+
         return jsonify({
-            'message': f"Employee marked as {status.replace('_', ' ')}",
-            'data': attendance.to_dict()
+            'message': message,
+            'scan_action': scan_action,
+            'employee': employee.to_dict(),
+            'data': att_dict
         }), 200
+        
     except Exception as e:
-        logger.error(f"Error marking leave: {str(e)}")
+        logger.error(f"Scan barcode error: {str(e)}")
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
 
 
-
+# ✅ Get Attendance Dashboard Stats (All Employees / Filtered)
+@attendance_bp.route('/dashboard-stats', methods=['GET'])
+def get_dashboard_stats():
+    """Get Attendance Dashboard metrics"""
+    try:
+        employee_id = request.args.get('employee_id')
+        start_date_str = request.args.get('start_date')
+        end_date_str = request.args.get('end_date')
+        year = request.args.get('year', datetime.now().year, type=int)
+        month = request.args.get('month', datetime.now().month, type=int)
+        
+        query = Attendance.query
+        
+        if employee_id:
+            query = query.filter(Attendance.employee_id == employee_id)
+            
+        if start_date_str and end_date_str:
+            query = query.filter(and_(Attendance.date >= start_date_str, Attendance.date <= end_date_str))
+        elif year and month:
+            query = query.filter(and_(
+                func.strftime('%Y', Attendance.date) == str(year),
+                func.strftime('%m', Attendance.date) == f"{month:02d}"
+            ))
+            
+        attendances = query.all()
+        
+        total_records = len(attendances)
+        present_count = sum(1 for a in attendances if a.status == 'present')
+        absent_count = sum(1 for a in attendances if a.status == 'absent')
+        paid_leave_count = sum(1 for a in attendances if a.status in ['paid_leave', 'pl', 'leave'])
+        half_day_count = sum(1 for a in attendances if a.status in ['half_day', 'halfday'])
+        permission_count = sum(1 for a in attendances if a.status in ['permission'])
+        late_count = sum(1 for a in attendances if a.status in ['late'])
+        total_overtime = round(sum(a.overtime or 0.0 for a in attendances), 2)
+        total_hours = round(sum(a.total_hours or 0.0 for a in attendances), 2)
+        
+        return jsonify({
+            'total_working_days': total_records,
+            'present_days': present_count,
+            'absent_days': absent_count,
+            'paid_leave': paid_leave_count,
+            'half_days': half_day_count,
+            'permissions': permission_count,
+            'late_entries': late_count,
+            'overtime_hours': total_overtime,
+            'total_hours': total_hours
+        }), 200
+    except Exception as e:
+        logger.error(f"Dashboard stats error: {str(e)}")
+        return jsonify({'error': str(e)}), 500
+
+
+# ✅ Get All Attendance Records (Chronological & Filtered)
+@attendance_bp.route('/all-records', methods=['GET'])
+def get_all_records():
+    """Get all attendance records with filters"""
+    try:
+        employee_id = request.args.get('employee_id')
+        start_date = request.args.get('start_date')
+        end_date = request.args.get('end_date')
+        status = request.args.get('status')
+        search = request.args.get('search', '').strip()
+        
+        query = Attendance.query.join(Employee)
+        
+        if employee_id:
+            query = query.filter(Attendance.employee_id == employee_id)
+        if start_date:
+            query = query.filter(Attendance.date >= start_date)
+        if end_date:
+            query = query.filter(Attendance.date <= end_date)
+        if status and status != 'all':
+            query = query.filter(Attendance.status == status)
+        if search:
+            query = query.filter(
+                (Employee.full_name.ilike(f'%{search}%')) |
+                (Employee.employee_id.ilike(f'%{search}%')) |
+                (Employee.department.ilike(f'%{search}%'))
+            )
+            
+        attendances = query.order_by(Attendance.date.desc(), Attendance.id.desc()).all()
+        return jsonify([a.to_dict() for a in attendances]), 200
+        
+    except Exception as e:
+        logger.error(f"Get all records error: {str(e)}")
+        return jsonify({'error': str(e)}), 500
+
+
+# ✅ Create or Update Manual Attendance Entry (Admin)
+@attendance_bp.route('/manual-entry', methods=['POST'])
+def manual_entry():
+    """Add or override attendance manually"""
+    try:
+        data = request.get_json() or {}
+        emp_id = data.get('employee_id')
+        entry_date_str = data.get('date', date.today().isoformat())
+        status = data.get('status', 'present')
+        notes = data.get('notes', '')
+        
+        if not emp_id:
+            return jsonify({'error': 'Employee ID is required'}), 400
+            
+        entry_date = datetime.strptime(entry_date_str, '%Y-%m-%d').date()
+        
+        attendance = Attendance.query.filter(
+            and_(Attendance.employee_id == emp_id, Attendance.date == entry_date)
+        ).first()
+        
+        if not attendance:
+            attendance = Attendance(
+                employee_id=emp_id,
+                date=entry_date,
+                status=status,
+                notes=notes
+            )
+            db.session.add(attendance)
+        else:
+            attendance.status = status
+            attendance.notes = notes
+            
+        if 'check_in_time' in data and data['check_in_time']:
+            attendance.check_in_time = datetime.fromisoformat(data['check_in_time'])
+        if 'check_out_time' in data and data['check_out_time']:
+            attendance.check_out_time = datetime.fromisoformat(data['check_out_time'])
+        if 'overtime' in data:
+            attendance.overtime = float(data['overtime'])
+            
+        db.session.commit()
+        return jsonify({'message': 'Attendance saved successfully', 'data': attendance.to_dict()}), 200
+        
+    except Exception as e:
+        logger.error(f"Manual entry error: {str(e)}")
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 500

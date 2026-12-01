@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../utils/api';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import jsPDF from 'jspdf';
@@ -54,7 +54,7 @@ const Warranty = () => {
   
   // Company/Shop Details from Backend
   const [companyDetails, setCompanyDetails] = useState({
-    name: "RV Textiles",
+    name: "Avva Inventory",
     address: "No.71, M.T.H.road (Opp padi post office)",
     city: "Padi, Chennai - 600 050",
     phone: "93423 01582",
@@ -68,16 +68,6 @@ const Warranty = () => {
   const [companies, setCompanies] = useState([]);
   const [showCompanySelector, setShowCompanySelector] = useState(false);
 
-  const API_BASE_URL = 'http://localhost:5000/api';
-
-  // Create axios instance with credentials
-  const api = axios.create({
-    baseURL: API_BASE_URL,
-    withCredentials: true,
-    headers: {
-      'Content-Type': 'application/json'
-    }
-  });
 
   // Auto-hide message after 3 seconds
   useEffect(() => {
@@ -110,7 +100,7 @@ const Warranty = () => {
         await fetchCompanyDetails(firstCompany.id);
       } else {
         setCompanyDetails({
-          name: "RV Textiles",
+          name: "Avva Inventory",
           address: "",
           city: "",
           phone: "",
@@ -123,7 +113,7 @@ const Warranty = () => {
     } catch (err) {
       console.error('Error fetching companies:', err);
       setCompanyDetails({
-        name: "RV Textiles",
+        name: "Avva Inventory",
         address: "",
         city: "",
         phone: "",
@@ -140,7 +130,7 @@ const Warranty = () => {
       const response = await api.get(`/companies/${companyId}`);
       const company = response.data;
       setCompanyDetails({
-        name: company.name || "RV Textiles",
+        name: company.name || "Avva Inventory",
         address: company.address || "",
         city: company.city || "",
         phone: company.phone || "",
@@ -529,7 +519,7 @@ const Warranty = () => {
         </head>
         <body>
           <div class="header">
-            <img src="/rv-textiles-logo.jpeg" alt="RV Textiles Logo" style="max-width: 150px; margin-bottom: 10px;">
+            <img src="/avva-logo.jpeg" alt="Avva Inventory Logo" style="max-width: 150px; margin-bottom: 10px;">
             <h1>${companyDetails.name}</h1>
             <h2 style="color: #6b7280; font-size: 18px; margin-top: 0;">Warranty Report</h2>
           </div>

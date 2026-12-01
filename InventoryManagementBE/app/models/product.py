@@ -1,30 +1,24 @@
 from app import db
 from datetime import datetime
 
-
 class Product(db.Model):
     __tablename__ = "products"
 
     id = db.Column(db.Integer, primary_key=True)
 
     name = db.Column(db.String(100), nullable=False)
-    product_code = db.Column(db.String(50), unique=True, nullable=True)
-    category = db.Column(db.String(100))
-    unit = db.Column(db.String(50))
+    model = db.Column(db.String(100))
+    type = db.Column(db.String(100))
+    watts = db.Column(db.Float)
 
     buy_price = db.Column(db.Float, nullable=False)
     sell_price = db.Column(db.Float, nullable=False)
     quantity = db.Column(db.Integer, nullable=False)
 
-    supplier_id = db.Column(db.Integer, db.ForeignKey('suppliers.id'), nullable=True)
-
     profit_percent = db.Column(db.Float)
     amount = db.Column(db.Float)
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
-
-    # Relationship to Supplier
-    supplier = db.relationship('Supplier', backref='products', lazy=True)
 
     def calculate_values(self):
         if self.buy_price and self.buy_price > 0:
@@ -37,22 +31,16 @@ class Product(db.Model):
         self.amount = round(self.sell_price * self.quantity, 2)
 
     def to_dict(self):
-        supplier_name = None
-        if self.supplier:
-            supplier_name = f"{self.supplier.name} ({self.supplier.company})"
-
         return {
             "id": self.id,
             "name": self.name,
-            "productCode": self.product_code,
-            "category": self.category,
-            "unit": self.unit,
+            "model": self.model,
+            "type": self.type,
+            "watts": self.watts,
             "buyPrice": self.buy_price,
             "sellPrice": self.sell_price,
             "quantity": self.quantity,
-            "supplierId": self.supplier_id,
-            "supplierName": supplier_name,
             "profitPercent": self.profit_percent,
             "amount": self.amount,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "created_at": self.created_at.isoformat() if self.created_at else None
         }

@@ -1,15 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import axios from 'axios';
-
-// Configure axios instance with base URL
-const api = axios.create({
-  baseURL: 'http://localhost:5000/api',
-  withCredentials: true,
-  headers: {
-    'Content-Type': 'application/json',
-    'Accept': 'application/json'
-  }
-});
+import api from '../utils/api';
 
 const Company = () => {
   const [companyInfo, setCompanyInfo] = useState({
@@ -529,7 +519,10 @@ const Company = () => {
     <div className="company-wrapper">
       <div className="company-container">
         <div className="header-section">
-          <h1>Company Management System</h1>
+          <div>
+            <h1>Company Management</h1>
+            <p className="subtitle">Manage current companies, details and banking info</p>
+          </div>
           <button onClick={openPopup} className="btn-add">
             <span className="plus-icon">+</span> Add New Company
           </button>
@@ -1076,8 +1069,10 @@ const Company = () => {
         .company-wrapper {
           width: 100%;
           min-height: 100vh;
-          background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #2e1a5e 100%);
-          padding: 40px 20px;
+          background: #0f172a;
+          padding: 10px 0 30px 0;
+          font-family: Inter, system-ui, -apple-system, sans-serif;
+          color: #e2e8f0;
         }
 
         .company-container {
@@ -1087,45 +1082,48 @@ const Company = () => {
         }
 
         .header-section {
-          margin-bottom: 20px;
+          margin-bottom: 24px;
           display: flex;
           justify-content: space-between;
           align-items: center;
           flex-wrap: wrap;
-          gap: 20px;
+          gap: 16px;
         }
 
         h1 {
-          color: white;
-          font-size: 2rem;
+          color: #ffffff;
+          font-size: 28px;
           font-weight: 600;
-          text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
-          background: linear-gradient(135deg, #a78bfa, #c084fc);
-          -webkit-background-clip: text;
-          -webkit-text-fill-color: transparent;
-          background-clip: text;
           margin: 0;
+          letter-spacing: -0.5px;
+        }
+
+        .subtitle {
+          color: #94a3b8;
+          font-size: 14px;
+          margin-top: 4px;
         }
 
         .btn-add {
-          background: linear-gradient(135deg, #a855f7 0%, #ec489a 100%);
+          background: #2563eb;
           color: white;
           border: none;
-          padding: 12px 24px;
+          padding: 10px 20px;
           border-radius: 8px;
-          font-size: 1rem;
-          font-weight: 600;
+          font-size: 14px;
+          font-weight: 500;
           cursor: pointer;
-          transition: all 0.3s ease;
+          transition: all 0.2s ease;
           display: flex;
           align-items: center;
           gap: 8px;
-          box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+          box-shadow: 0 2px 8px rgba(37, 99, 235, 0.3);
         }
 
         .btn-add:hover {
-          transform: translateY(-2px);
-          box-shadow: 0 6px 20px rgba(168, 85, 247, 0.4);
+          transform: translateY(-1px);
+          box-shadow: 0 4px 12px rgba(37, 99, 235, 0.4);
+          background: #1d4ed8;
         }
 
         .plus-icon {
@@ -1167,8 +1165,8 @@ const Company = () => {
 
         .search-input:focus {
           outline: none;
-          border-color: #a855f7;
-          box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.1);
+          border-color: #4c9aff;
+          box-shadow: 0 0 0 3px rgba(76, 154, 255, 0.1);
         }
 
         .search-input::placeholder {
@@ -1203,7 +1201,8 @@ const Company = () => {
           background: #1e293b;
           border-radius: 12px;
           overflow-x: auto;
-          box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+          box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+          border: 1px solid #334155;
           animation: fadeIn 0.5s ease;
         }
 
@@ -1214,25 +1213,26 @@ const Company = () => {
         }
 
         .companies-table thead {
-          background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+          background: #0f172a;
           color: white;
-          border-bottom: 2px solid #a855f7;
+          border-bottom: 1px solid #334155;
         }
 
         .companies-table th {
-          padding: 16px;
+          padding: 14px 16px;
           text-align: left;
           font-weight: 600;
-          font-size: 0.9rem;
+          font-size: 13px;
           text-transform: uppercase;
           letter-spacing: 0.5px;
-          color: #c084fc;
+          color: #94a3b8;
         }
 
         .companies-table td {
-          padding: 16px;
+          padding: 14px 16px;
           border-bottom: 1px solid #334155;
           color: #e2e8f0;
+          font-size: 14px;
         }
 
         .companies-table tbody tr:hover {
@@ -1249,7 +1249,7 @@ const Company = () => {
           height: 40px;
           object-fit: cover;
           border-radius: 8px;
-          border: 1px solid #a855f7;
+          border: 1px solid #4c9aff;
         }
 
         .logo-placeholder {
@@ -1355,7 +1355,7 @@ const Company = () => {
 
         .loader {
           border: 3px solid #334155;
-          border-top: 3px solid #a855f7;
+          border-top: 3px solid #4c9aff;
           border-radius: 50%;
           width: 40px;
           height: 40px;
@@ -1381,7 +1381,7 @@ const Company = () => {
         }
 
         .btn-add-small {
-          background: linear-gradient(135deg, #a855f7 0%, #ec489a 100%);
+          background: #4c9aff;
           color: white;
           border: none;
           padding: 8px 16px;
@@ -1393,6 +1393,7 @@ const Company = () => {
 
         .btn-add-small:hover {
           transform: translateY(-1px);
+          background: #2563eb;
         }
 
         /* Progress Indicator Styles */
@@ -1429,9 +1430,9 @@ const Company = () => {
         }
 
         .progress-step.active .step-number {
-          background: linear-gradient(135deg, #a855f7 0%, #ec489a 100%);
+          background: #4c9aff;
           color: white;
-          box-shadow: 0 4px 12px rgba(168, 85, 247, 0.4);
+          box-shadow: 0 4px 12px rgba(76, 154, 255, 0.4);
         }
 
         .progress-step.completed .step-number {
@@ -1447,7 +1448,7 @@ const Company = () => {
         }
 
         .progress-step.active .step-label {
-          color: #c084fc;
+          color: #60a5fa;
           font-weight: 600;
         }
 
@@ -1512,7 +1513,7 @@ const Company = () => {
           height: 100%;
           object-fit: cover;
           border-radius: 12px;
-          border: 2px solid #a855f7;
+          border: 2px solid #4c9aff;
         }
 
         .remove-logo-btn {
@@ -1547,7 +1548,7 @@ const Company = () => {
           flex-direction: column;
           align-items: center;
           justify-content: center;
-          border: 2px dashed #a855f7;
+          border: 2px dashed #4c9aff;
         }
 
         .logo-upload-placeholder svg {
@@ -1574,7 +1575,7 @@ const Company = () => {
           align-items: center;
           gap: 8px;
           padding: 8px 16px;
-          background: linear-gradient(135deg, #a855f7 0%, #ec489a 100%);
+          background: #4c9aff;
           color: white;
           border-radius: 6px;
           cursor: pointer;
@@ -1586,7 +1587,8 @@ const Company = () => {
 
         .upload-logo-btn:hover {
           transform: translateY(-1px);
-          box-shadow: 0 4px 12px rgba(168, 85, 247, 0.3);
+          box-shadow: 0 4px 12px rgba(76, 154, 255, 0.3);
+          background: #2563eb;
         }
 
         .upload-icon-small {
@@ -1611,7 +1613,7 @@ const Company = () => {
         }
 
         .progress-bar {
-          background: linear-gradient(90deg, #a855f7, #ec489a);
+          background: #4c9aff;
           height: 100%;
           transition: width 0.3s ease;
         }
@@ -1621,7 +1623,7 @@ const Company = () => {
           right: 0;
           top: -20px;
           font-size: 0.7rem;
-          color: #c084fc;
+          color: #60a5fa;
         }
 
         /* Pagination Styles */
@@ -1665,7 +1667,7 @@ const Company = () => {
 
         .pagination-btn:hover:not(:disabled) {
           background: #334155;
-          border-color: #a855f7;
+          border-color: #4c9aff;
           color: white;
         }
 
@@ -1702,14 +1704,14 @@ const Company = () => {
 
         .pagination-number:hover {
           background: #334155;
-          border-color: #a855f7;
+          border-color: #4c9aff;
           color: white;
         }
 
         .pagination-number.active {
-          background: linear-gradient(135deg, #a855f7 0%, #ec489a 100%);
+          background: #4c9aff;
           color: white;
-          border-color: #a855f7;
+          border-color: #4c9aff;
         }
 
         .pagination-dots {
@@ -1735,12 +1737,12 @@ const Company = () => {
 
         .popup-content {
           background: #1e293b;
-          border-radius: 16px;
+          border-radius: 12px;
           width: 90%;
           max-width: 700px;
           max-height: 90vh;
           overflow-y: auto;
-          box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+          box-shadow: 0 10px 40px rgba(0,0,0,0.5);
           animation: slideUp 0.3s ease;
           border: 1px solid #334155;
         }
@@ -1749,21 +1751,18 @@ const Company = () => {
           display: flex;
           justify-content: space-between;
           align-items: center;
-          padding: 20px 24px;
+          padding: 18px 24px;
           border-bottom: 1px solid #334155;
-          background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+          background: #0f172a;
           color: white;
-          border-radius: 16px 16px 0 0;
+          border-radius: 12px 12px 0 0;
         }
 
         .popup-header h2 {
-          font-size: 1.5rem;
+          font-size: 1.25rem;
           font-weight: 600;
           margin: 0;
-          background: linear-gradient(135deg, #c084fc, #f472b6);
-          -webkit-background-clip: text;
-          -webkit-text-fill-color: transparent;
-          background-clip: text;
+          color: #ffffff;
         }
 
         .close-btn {
@@ -1822,8 +1821,8 @@ const Company = () => {
         .form-group select:focus,
         .form-group textarea:focus {
           outline: none;
-          border-color: #a855f7;
-          box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.1);
+          border-color: #4c9aff;
+          box-shadow: 0 0 0 3px rgba(76, 154, 255, 0.1);
         }
 
         .readonly-input {
@@ -1908,7 +1907,7 @@ const Company = () => {
         }
 
         .btn-next {
-          background: linear-gradient(135deg, #a855f7 0%, #ec489a 100%);
+          background: #4c9aff;
           color: white;
           display: flex;
           align-items: center;
@@ -1917,7 +1916,8 @@ const Company = () => {
 
         .btn-next:hover {
           transform: translateX(2px);
-          box-shadow: 0 4px 12px rgba(168, 85, 247, 0.4);
+          box-shadow: 0 4px 12px rgba(76, 154, 255, 0.4);
+          background: #2563eb;
         }
 
         .btn-save {

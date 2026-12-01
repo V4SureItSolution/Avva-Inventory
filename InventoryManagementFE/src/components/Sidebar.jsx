@@ -34,6 +34,7 @@ import {
   FaFileContract,
   FaReceipt,
   FaChartLine,
+  FaProjectDiagram,
 } from "react-icons/fa";
 
 const Sidebar = ({ isOpen }) => {
@@ -46,51 +47,23 @@ const Sidebar = ({ isOpen }) => {
 
   // Helper to check if a submodule is permitted
   const hasPermission = (submodule_id) => {
-    if (!userType) return true;
-    if (userType.toLowerCase() === "admin") return true;
+    // Case-insensitive check for Admin role or fallback to admin email
+    const isAdmin = userType?.toLowerCase() === 'admin' || user?.email === 'admin@m3cars.com';
 
-    if (!userPermissions) return false;
+    if (isAdmin) return true;
 
-    if (Array.isArray(userPermissions)) {
-      const item = userPermissions.find(
-        (p) =>
-          (p.submodule_id && p.submodule_id.toLowerCase() === submodule_id.toLowerCase()) ||
-          (p.submodule && p.submodule.toLowerCase() === submodule_id.toLowerCase()) ||
-          (p.id && p.id.toLowerCase() === submodule_id.toLowerCase())
-      );
-      if (item) {
-        return Boolean(item.view !== undefined ? item.view : item.allowed);
-      }
-      return userPermissions.some(
-        (p) => typeof p === "string" && p.toLowerCase() === submodule_id.toLowerCase()
-      );
-    }
+    // For other roles, check the permissions array
+    if (!Array.isArray(userPermissions)) return false;
 
-    if (typeof userPermissions === "object") {
-      if (userPermissions[submodule_id] !== undefined) {
-        const val = userPermissions[submodule_id];
-        if (typeof val === "boolean") return val;
-        if (typeof val === "object" && val !== null) return Boolean(val.view);
-      }
-      for (const key of Object.keys(userPermissions)) {
-        if (
-          key.toLowerCase() === submodule_id.toLowerCase() ||
-          key.toLowerCase().endsWith(`_${submodule_id.toLowerCase()}`)
-        ) {
-          const val = userPermissions[key];
-          if (typeof val === "boolean") return val;
-          if (typeof val === "object" && val !== null) return Boolean(val.view);
-        }
-      }
-    }
-
-    return false;
+    const perm = userPermissions.find(p => p.submodule_id === submodule_id);
+    return perm ? perm.view === true : false;
   };
 
   // Helper to check if a section should be visible
   const isSectionVisible = (submodule_ids) => {
-    if (!userType || userType.toLowerCase() === "admin") return true;
-    return submodule_ids.some((id) => hasPermission(id));
+    const isAdmin = userType?.toLowerCase() === 'admin' || user?.email === 'admin@m3cars.com';
+    if (isAdmin) return true;
+    return submodule_ids.some(id => hasPermission(id));
   };
 
   const styles = {
@@ -209,7 +182,7 @@ const Sidebar = ({ isOpen }) => {
       <style>{scrollbarStyles}</style>
       <div style={styles.sidebar} className="sidebar">
         <div style={styles.logoSection}>
-          {isOpen ? "RV Textiles" : "M3"}
+          {isOpen ? "Avva Inventory" : "AI"}
         </div>
 
         <div style={styles.navContainer}>
@@ -326,7 +299,7 @@ const Sidebar = ({ isOpen }) => {
                 </NavLink>
               )}
 
-              {hasPermission("invoices") && (
+              {(hasPermission("invoices") || hasPermission("create_bill")) && (
                 <NavLink to="/invoice" style={getLinkStyle}>
                   <FaFileInvoiceDollar style={styles.icon} />
                   <span style={styles.text}>Invoices</span>
@@ -388,10 +361,10 @@ const Sidebar = ({ isOpen }) => {
                 </NavLink>
               )}
 
-              {hasPermission("salary") && (
+              {(hasPermission("salary") || hasPermission("attendance")) && (
                 <NavLink to="/salary" style={getLinkStyle}>
-                  <FaFileInvoiceDollar style={styles.icon} />
-                  <span style={styles.text}>Salary & Payroll</span>
+                  <FaMoneyBillWave style={styles.icon} />
+                  <span style={styles.text}>Salary & Payslip</span>
                 </NavLink>
               )}
 
@@ -405,7 +378,7 @@ const Sidebar = ({ isOpen }) => {
           )}
 
           {/* CRM Section */}
-          {isSectionVisible(["enquiries", "customer_details", "usersettings"]) && (
+          {isSectionVisible(["enquiries", "customer_details", "usersettings", "planning"]) && (
             <>
               <div style={styles.sectionTitle}>CRM</div>
               {hasPermission("enquiries") && (
@@ -428,6 +401,14 @@ const Sidebar = ({ isOpen }) => {
                   <span style={styles.text}>User Settings</span>
                 </NavLink>
               )}
+
+              {/* Planning Sub-heading */}
+              <div style={styles.sectionTitle}>Planning</div>
+
+              <NavLink to="/planning" style={getLinkStyle}>
+                <FaProjectDiagram style={styles.icon} />
+                <span style={styles.text}>Architecture</span>
+              </NavLink>
             </>
           )}
         </div>

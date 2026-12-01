@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import axios from 'axios';
+import api from '../utils/api';
 import { formatDate, formatTime, formatDateTime, parseDateTime } from '../utils/dateUtils';
 
 const ServiceBill = () => {
@@ -77,7 +77,7 @@ const ServiceBill = () => {
 
   
   const shopDetails = {
-    name: 'RV Textiles',
+    name: 'Avva Inventory',
     phone: '+91 93423 01582',
     address: 'No.71, M.T.H.road (Opp padi post office), Padi',
     city: 'Chennai - 600 050',
@@ -89,55 +89,6 @@ const ServiceBill = () => {
   const downloadLinkRef = useRef(null);
   const serviceNameInputRef = useRef(null);
 
-  // Create axios instance with better configuration
-  const api = axios.create({
-    baseURL: 'http://localhost:5000/api',
-    headers: {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json'
-    },
-    timeout: 10000 // Increased timeout to 10 seconds
-  });
-
-  // Add request interceptor for debugging
-  api.interceptors.request.use(request => {
-    console.log('🚀 Starting Service Request:', {
-      url: request.url,
-      method: request.method,
-      data: request.data,
-      headers: request.headers
-    });
-    return request;
-  });
-
-  // Add response interceptor for error handling
-  api.interceptors.response.use(
-    response => {
-      console.log('✅ Service Response:', {
-        status: response.status,
-        data: response.data
-      });
-      return response;
-    },
-    error => {
-      console.log('❌ Service Response Error:', {
-        status: error.response?.status,
-        data: error.response?.data,
-        message: error.message
-      });
-      
-      // Handle different error scenarios
-      if (error.code === 'ECONNABORTED') {
-        setError('Request timeout. Please check if server is running.');
-      } else if (!error.response) {
-        setError('Network error. Cannot connect to server.');
-      } else {
-        setError(error.response?.data?.error || error.message || 'An error occurred');
-      }
-      
-      return Promise.reject(error);
-    }
-  );
 
   // Base styles (keeping your existing styles - I'll just show the changes needed)
   const baseStyles = {
@@ -1561,7 +1512,7 @@ const ServiceBill = () => {
         <body>
           <div id="billPaper">
             <div class="bill-header">
-              <img src="/rv-textiles-logo.jpeg" class="bill-logo" alt="RV Textiles Logo">
+              <img src="/avva-logo.jpeg" class="bill-logo" alt="Avva Inventory Logo">
               <h1>${shopDetails.name}</h1>
               <p>${shopDetails.address}</p>
               <p>${shopDetails.city}</p>
@@ -1837,7 +1788,7 @@ const ServiceBill = () => {
     const due = calculateDue();
     const activeServices = manualServices.filter(s => s.quantity > 0);
 
-    let message = `*RV Textiles - SERVICE BILL*\n`;
+    let message = `*Avva Inventory - SERVICE BILL*\n`;
     message += `${shopDetails.address}\n`;
     message += `${shopDetails.city}\n`;
     message += `Ph: ${shopDetails.phone}\n`;
@@ -1864,7 +1815,7 @@ const ServiceBill = () => {
     message += `Status: ${paymentStatus.toUpperCase()}\n`;
     if (due > 0) message += `Due: ₹${due.toFixed(2)}\n`;
     message += `================\n`;
-    message += `Thank you for choosing RV Textiles!\n`;
+    message += `Thank you for choosing Avva Inventory!\n`;
     message += `For service support, call ${shopDetails.phone}`;
 
     const encodedMessage = encodeURIComponent(message);
@@ -1990,7 +1941,7 @@ const ServiceBill = () => {
     <div style={baseStyles.container}>
       {/* Left Panel - Manual Service Entry */}
       <div style={baseStyles.productPanel} className="no-print">
-        <h2 style={baseStyles.productPanelTitle}>🔧 Create Service Bill - RV Textiles</h2>
+        <h2 style={baseStyles.productPanelTitle}>🔧 Create Service Bill - Avva Inventory</h2>
         
         {error && (
           <div style={{...baseStyles.alert, ...baseStyles.alertError}}>
@@ -2177,7 +2128,7 @@ const ServiceBill = () => {
             ref={billPaperRef}
           >
             <div className="bill-header">
-              <img src="/rv-textiles-logo.jpeg" alt="RV Textiles Logo" style={{ maxWidth: '100px', marginBottom: '5px', display: 'block', marginLeft: 'auto', marginRight: 'auto' }} />
+              <img src="/avva-logo.jpeg" alt="Avva Inventory Logo" style={{ maxWidth: '100px', marginBottom: '5px', display: 'block', marginLeft: 'auto', marginRight: 'auto' }} />
               <h1 style={baseStyles.billHeaderH1}>{shopDetails.name}</h1>
               <p style={baseStyles.billHeaderP}>{shopDetails.address}</p>
               <p style={baseStyles.billHeaderP}>{shopDetails.city}</p>

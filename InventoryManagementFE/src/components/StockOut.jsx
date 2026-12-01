@@ -1,6 +1,6 @@
 // BillItemsPage.jsx
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../utils/api';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import jsPDF from 'jspdf';
@@ -34,8 +34,6 @@ const BillItemsPage = () => {
   
   // Simple statistics - just count
   const [totalItems, setTotalItems] = useState(0);
-
-  const API_BASE_URL = 'http://localhost:5000/api';
 
   // Load items on component mount
   useEffect(() => {
@@ -72,7 +70,7 @@ const BillItemsPage = () => {
     
     try {
       // First fetch all bills
-      const response = await axios.get(`${API_BASE_URL}/billing/bills`);
+      const response = await api.get('/billing/bills');
       
       let billsData = [];
       if (response.data && Array.isArray(response.data.bills)) {
@@ -86,7 +84,7 @@ const BillItemsPage = () => {
       
       for (const bill of billsData) {
         try {
-          const detailResponse = await axios.get(`${API_BASE_URL}/billing/bills/${bill.id}`);
+          const detailResponse = await api.get(`/billing/bills/${bill.id}`);
           const detailedBill = detailResponse.data;
           
           if (detailedBill.items && Array.isArray(detailedBill.items)) {
@@ -124,7 +122,7 @@ const BillItemsPage = () => {
 
   const fetchItemDetails = async (itemId, billId) => {
     try {
-      const response = await axios.get(`${API_BASE_URL}/billing/bills/${billId}`);
+      const response = await api.get(`/billing/bills/${billId}`);
       const bill = response.data;
       
       const item = bill.items?.find(i => i.id === itemId);

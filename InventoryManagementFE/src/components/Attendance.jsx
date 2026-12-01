@@ -1,1384 +1,1086 @@
-import React, { useState, useEffect } from "react";
-import { format } from "date-fns";
+import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
+import * as XLSX from "xlsx";
+import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
 import { 
-  FaUserCircle, 
-  FaClock, 
-  FaCalendarAlt, 
+  FaBarcode, 
   FaCheckCircle, 
-  FaTimesCircle,
-  FaHistory,
-  FaChartLine,
-  FaSignInAlt,
-  FaSignOutAlt,
-  FaUsers,
-  FaPlaneDeparture,
-  FaClipboardList,
-  FaSearch,
+  FaTimesCircle, 
+  FaFileExcel, 
+  FaPrint, 
+  FaChartBar, 
+  FaHistory, 
   FaPlusCircle,
-  FaTimes,
-  FaEdit
+  FaFileAlt,
+  FaCamera,
+  FaStopCircle,
+  FaIdCard,
+  FaQrcode,
+  FaSyncAlt,
+  FaUserTie
 } from "react-icons/fa";
 
-const Attendance = () => {
-  const [loading, setLoading] = useState(false);
-  const [todayAttendance, setTodayAttendance] = useState(null);
-  const [toast, setToast] = useState(null);
-  const [attendanceHistory, setAttendanceHistory] = useState([]);
-  const [stats, setStats] = useState({ totalDays: 0, presentDays: 0, attendanceRate: 0 });
-  const [companyStats, setCompanyStats] = useState({
-    total_employees: 0,
-    present_employees: 0,
-    absent_employees: 0,
-    on_leave_employees: 0,
-    today_summary: [],
-    employees_on_leave: [],
-  });
-  const [currentTime, setCurrentTime] = useState(new Date());
+const API_BASE_URL = "http://localhost:5000/api";
 
-  // Admin section state
-  const [adminTab, setAdminTab] = useState("summary"); // "summary" | "leave" | "punch"
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+export default function Attendance() {
+  const [activeTab, setActiveTab] = useState("scanner"); // scanner, dashboard, history, reports
   
-  // Modal for Mark Leave / Update Status
-  const [leaveModalOpen, setLeaveModalOpen] = useState(false);
-  const [selectedEmp, setSelectedEmp] = useState("");
-  const [leaveReason, setLeaveReason] = useState("");
-  const [targetStatus, setTargetStatus] = useState("on_leave");
+  // Shared Data States
+  const [employees, setEmployees] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [toast, setToast] = useState(null);
+  
+  // Filters
+  const [selectedEmployee, setSelectedEmployee] = useState("");
+  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
 
-  // Real-time digital clock ticker (updates every second)
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
+  // Hardware/Text Scanner States
+  const [scannedBarcode, setScannedBarcode] = useState("");
+  const [scanResult, setScanResult] = useState(null);
+  const [isScanning, setIsScanning] = useState(false);
+  const barcodeInputRef = useRef(null);
+  const lastScanRef = useRef({ code: "", time: 0 });
 
-  // Safely parse user info from localStorage
-  let userObj = {};
-  try {
-    userObj = JSON.parse(localStorage.getItem("user") || "{}");
-  } catch (_) {
-    userObj = {};
-  }
+  // Camera Scanner States
+  const [isCameraActive, setIsCameraActive] = useState(true);
+  const [cameraError, setCameraError] = useState("");
+  const html5QrcodeScannerRef = useRef(null);
 
-  const username = userObj.full_name || userObj.username || localStorage.getItem("username") || "Employee";
-  const email = userObj.email || localStorage.getItem("email") || "";
-  const employeeId = userObj.employee_id || (userObj.user_type?.toLowerCase() === "admin" ? null : userObj.id);
-  const token = localStorage.getItem("token") || localStorage.getItem("access_token");
+  // Success / Scan Result Popup Modal States
+  const [popupResult, setPopupResult] = useState(null);
+  const [autoResetCountdown, setAutoResetCountdown] = useState(0);
+  const processingLockRef = useRef(false);
+  const popupTimerRef = useRef(null);
 
-  const userType = userObj.user_type || localStorage.getItem("userType") || "";
-  const isAdmin = userType.toLowerCase() === "admin" || email === "admin@m3cars.com";
+  // Employee ID Card Modal
+  const [showIdCardModal, setShowIdCardModal] = useState(false);
+  const [idCardEmployeeId, setIdCardEmployeeId] = useState("");
 
-  // Configure axios
+  // Dashboard Stats State
+  const [dashboardStats, setDashboardStats] = useState({
+    total_working_days: 0,
+    present_days: 0,
+    absent_days: 0,
+    paid_leave: 0,
+    half_days: 0,
+    permissions: 0,
+    late_entries: 0,
+    overtime_hours: 0,
+    total_hours: 0
+  });
+
+  // History State
+  const [attendanceRecords, setAttendanceRecords] = useState([]);
+  const [showManualModal, setShowManualModal] = useState(false);
+  const [manualForm, setManualForm] = useState({
+    employee_id: "",
+    date: new Date().toISOString().split("T")[0],
+    status: "present",
+    notes: "",
+    overtime: 0
+  });
+
+  // Reports State
+  const [reportType, setReportType] = useState("daily"); // daily, monthly, employee
+
+  // Axios instance
+  const token = localStorage.getItem("token");
   const api = axios.create({
-    baseURL: "http://localhost:5000/api",
+    baseURL: API_BASE_URL,
     headers: {
       "Content-Type": "application/json",
-      Authorization: token ? `Bearer ${token}` : "",
-    },
+      Authorization: token ? `Bearer ${token}` : ""
+    }
   });
 
-  useEffect(() => {
-    fetchToday();
-    fetchHistory();
-    if (isAdmin) {
-      fetchCompanySummary();
-    }
-  }, [isAdmin]);
-
-  const fetchCompanySummary = async () => {
+  // Synthesized audio beep on scan
+  const playBeep = (isError = false) => {
     try {
-      const res = await api.get("/attendance/summary");
-      if (res.data) {
-        setCompanyStats({
-          total_employees: res.data.total_employees || 0,
-          present_employees: res.data.present_employees || 0,
-          absent_employees: res.data.absent_employees || 0,
-          on_leave_employees: res.data.on_leave_employees || 0,
-          today_summary: res.data.today_summary || [],
-          employees_on_leave: res.data.employees_on_leave || [],
-        });
-      }
-    } catch (err) {
-      console.error("Error fetching company summary:", err);
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = isError ? "sawtooth" : "sine";
+      osc.frequency.setValueAtTime(isError ? 240 : 880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.2, ctx.currentTime);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + (isError ? 0.35 : 0.15));
+    } catch (e) {
+      // Audio context suppressed or unsupported
     }
   };
 
   const showToast = (msg, isError = false) => {
     setToast({ msg, isError });
-    setTimeout(() => setToast(null), 3000);
+    setTimeout(() => setToast(null), 3500);
   };
 
-  const fetchToday = async () => {
+  useEffect(() => {
+    fetchEmployees();
+  }, []);
+
+  // Auto start/stop camera on tab change
+  useEffect(() => {
+    if (activeTab === "scanner") {
+      setIsCameraActive(true);
+      if (barcodeInputRef.current) {
+        barcodeInputRef.current.focus();
+      }
+    } else {
+      setIsCameraActive(false);
+      stopCamera();
+    }
+
+    if (activeTab === "dashboard") {
+      fetchDashboardStats();
+    } else if (activeTab === "history" || activeTab === "reports") {
+      fetchAttendanceRecords();
+    }
+  }, [activeTab, selectedMonth, selectedYear, selectedEmployee, startDate, endDate, statusFilter]);
+
+  // Camera Scanner Lifecycle Management
+  useEffect(() => {
+    if (isCameraActive && activeTab === "scanner") {
+      setCameraError("");
+      const timer = setTimeout(() => {
+        startCamera();
+      }, 150);
+      return () => clearTimeout(timer);
+    } else {
+      stopCamera();
+    }
+  }, [isCameraActive, activeTab]);
+
+  // Auto-close countdown timer & scanner reset
+  const closePopupAndResetScanner = () => {
+    if (popupTimerRef.current) {
+      clearInterval(popupTimerRef.current);
+      popupTimerRef.current = null;
+    }
+    setPopupResult(null);
+    setAutoResetCountdown(0);
+    setScannedBarcode("");
+    // 300ms buffer to prevent duplicate frame capture on resume
+    setTimeout(() => {
+      processingLockRef.current = false;
+    }, 300);
+  };
+
+  const startPopupAutoCloseTimer = () => {
+    if (popupTimerRef.current) clearInterval(popupTimerRef.current);
+    let secondsLeft = 4;
+    setAutoResetCountdown(secondsLeft);
+
+    popupTimerRef.current = setInterval(() => {
+      secondsLeft -= 1;
+      if (secondsLeft <= 0) {
+        clearInterval(popupTimerRef.current);
+        popupTimerRef.current = null;
+        setPopupResult(null);
+        setAutoResetCountdown(0);
+        setScannedBarcode("");
+        setTimeout(() => {
+          processingLockRef.current = false;
+        }, 300);
+      } else {
+        setAutoResetCountdown(secondsLeft);
+      }
+    }, 1000);
+  };
+
+  const startCamera = async () => {
     try {
-      const params = {};
-      if (employeeId) params.employee_id = employeeId;
-      if (email) params.email = email;
+      const element = document.getElementById("camera-reader");
+      if (!element) return;
+
+      // Stop any existing scanner instance
+      await stopCamera();
+
+      const html5Qrcode = new Html5Qrcode("camera-reader");
+      html5QrcodeScannerRef.current = html5Qrcode;
+
+      const config = { 
+        fps: 25, 
+        qrbox: (viewfinderWidth, viewfinderHeight) => {
+          const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+          const boxSize = Math.max(180, Math.floor(minEdge * 0.85));
+          return { width: boxSize, height: boxSize };
+        },
+        aspectRatio: 1.0,
+        disableFlip: false,
+        formatsToSupport: [
+          Html5QrcodeSupportedFormats.QR_CODE,
+          Html5QrcodeSupportedFormats.CODE_128,
+          Html5QrcodeSupportedFormats.EAN_13,
+          Html5QrcodeSupportedFormats.CODE_39
+        ]
+      };
+
+      // Try fetching cameras first
+      const devices = await Html5Qrcode.getCameras();
+      if (devices && devices.length > 0) {
+        // Use back camera if multiple exist, otherwise use default available camera
+        const selectedCamera = devices.length > 1 ? devices[devices.length - 1] : devices[0];
+        await html5Qrcode.start(
+          selectedCamera.id,
+          config,
+          (decodedText) => {
+            if (decodedText) handleScanCode(decodedText);
+          },
+          () => {}
+        );
+        return;
+      }
+
+      // Fallback: Start using environment or user facing mode constraint
+      await html5Qrcode.start(
+        { facingMode: "environment" },
+        config,
+        (decodedText) => {
+          if (decodedText) handleScanCode(decodedText);
+        },
+        () => {}
+      );
+    } catch (err) {
+      console.error("Camera start failure:", err);
+      const errStr = String(err).toLowerCase();
       
-      const res = await api.get("/attendance/today", { params });
-      if (res.data && !res.data.error) {
-        setTodayAttendance(res.data);
+      // Try secondary fallback to user facing camera
+      try {
+        if (html5QrcodeScannerRef.current) {
+          const fallbackConfig = { fps: 20, qrbox: { width: 250, height: 250 } };
+          await html5QrcodeScannerRef.current.start(
+            { facingMode: "user" },
+            fallbackConfig,
+            (decodedText) => {
+              if (decodedText) handleScanCode(decodedText);
+            },
+            () => {}
+          );
+          return;
+        }
+      } catch (fallbackErr) {
+        console.error("Fallback camera failure:", fallbackErr);
       }
-    } catch (err) {
-      console.error("Error fetching today's attendance:", err);
+
+      if (errStr.includes("notallowed") || errStr.includes("permission") || errStr.includes("denied")) {
+        setCameraError("Camera permission blocked in browser. Click the lock icon 🔒 next to URL in address bar -> Site Settings -> Allow Camera.");
+      } else if (errStr.includes("notfound") || errStr.includes("devicesnotfound") || errStr.includes("no camera")) {
+        setCameraError("No webcam / camera hardware detected on this device. Please connect a webcam or scan via barcode scanner input below.");
+      } else if (errStr.includes("notreadable") || errStr.includes("in use")) {
+        setCameraError("Camera is currently being used by another application (Zoom, Teams, Skype, etc.). Please close other apps using the camera.");
+      } else {
+        setCameraError("Camera access failed or permission denied. Please allow camera access in browser settings or use barcode input below.");
+      }
+      setIsCameraActive(false);
     }
   };
 
-  const fetchHistory = async () => {
+  const stopCamera = async () => {
+    if (html5QrcodeScannerRef.current) {
+      try {
+        if (html5QrcodeScannerRef.current.isScanning) {
+          await html5QrcodeScannerRef.current.stop();
+        }
+        html5QrcodeScannerRef.current.clear();
+      } catch (err) {
+        console.error("Error stopping camera:", err);
+      } finally {
+        html5QrcodeScannerRef.current = null;
+      }
+    }
+  };
+
+  const fetchEmployees = async () => {
     try {
-      const params = {};
-      if (employeeId) params.employee_id = employeeId;
-      if (email) params.email = email;
-
-      const res = await api.get("/attendance/history", { params });
-      let historyList = [];
-      if (Array.isArray(res.data)) {
-        historyList = res.data;
-      } else if (res.data && Array.isArray(res.data.attendances)) {
-        historyList = res.data.attendances;
+      const res = await api.get("/employees");
+      const data = Array.isArray(res.data) ? res.data : (res.data.employees || []);
+      setEmployees(data);
+      if (data.length > 0 && !idCardEmployeeId) {
+        setIdCardEmployeeId(data[0].id);
       }
-      setAttendanceHistory(historyList);
-      calculateStats(historyList);
     } catch (err) {
-      console.error("Error fetching history:", err);
-      setAttendanceHistory([]);
-      calculateStats([]);
+      console.error("Error fetching employees:", err);
     }
   };
 
-  const calculateStats = (history) => {
-    if (!Array.isArray(history)) {
-      setStats({ totalDays: 0, presentDays: 0, attendanceRate: 0 });
+  const fetchDashboardStats = async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({
+        year: selectedYear,
+        month: selectedMonth
+      });
+      if (selectedEmployee) params.append("employee_id", selectedEmployee);
+      if (startDate) params.append("start_date", startDate);
+      if (endDate) params.append("end_date", endDate);
+
+      const res = await api.get(`/attendance/dashboard-stats?${params.toString()}`);
+      setDashboardStats(res.data);
+    } catch (err) {
+      console.error("Error fetching dashboard stats:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchAttendanceRecords = async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (selectedEmployee) params.append("employee_id", selectedEmployee);
+      if (startDate) params.append("start_date", startDate);
+      if (endDate) params.append("end_date", endDate);
+      if (statusFilter && statusFilter !== "all") params.append("status", statusFilter);
+      if (searchQuery) params.append("search", searchQuery);
+
+      const res = await api.get(`/attendance/all-records?${params.toString()}`);
+      setAttendanceRecords(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      console.error("Error fetching records:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Core Barcode / QR Code Processor Function
+  const handleScanCode = async (code) => {
+    // Strip Code-39 start/stop asterisks (e.g. *EMP001* → EMP001)
+    const cleanCode = code ? String(code).trim().replace(/^\*+|\*+$/g, "").trim() : "";
+    if (!cleanCode) return;
+
+    // Ignore scanning if locked during popup display or active request
+    if (processingLockRef.current) return;
+
+    // Cooldown check (3s window for same code to prevent rapid multi-triggers)
+    const now = Date.now();
+    if (lastScanRef.current.code === cleanCode && (now - lastScanRef.current.time) < 3000) {
       return;
     }
-    const total = history.length;
-    const present = history.filter((r) => r && r.status === "present").length;
-    const rate = total > 0 ? Math.round((present / total) * 100) : 0;
-    setStats({ totalDays: total, presentDays: present, attendanceRate: rate });
-  };
+    lastScanRef.current = { code: cleanCode, time: now };
+    processingLockRef.current = true; // Activate scan lock to prevent duplicates
 
-  const handleCheckIn = async () => {
-    setLoading(true);
+    setIsScanning(true);
     try {
-      const body = {};
-      if (employeeId) body.employee_id = employeeId;
-      if (email) body.email = email;
+      const res = await api.post("/attendance/scan-barcode", { barcode: cleanCode });
+      playBeep(false);
+      
+      const isCheckOut = res.data.scan_action === "check_out";
+      const isAlreadyDone = res.data.scan_action === "already_completed";
+      
+      const resultObj = {
+        success: true,
+        message: res.data.message,
+        employee: res.data.employee,
+        scan_action: res.data.scan_action,
+        data: res.data.data
+      };
 
-      const res = await api.post("/attendance/check-in", body);
-      if (res.data?.data) {
-        setTodayAttendance(res.data.data);
-      }
-      showToast("✓ Checked in successfully!");
-      fetchHistory();
-      if (isAdmin) fetchCompanySummary();
+      setScanResult(resultObj);
+      setPopupResult(resultObj);
+      startPopupAutoCloseTimer();
+
+      showToast(
+        isAlreadyDone
+          ? `⚠️ ${res.data.message}`
+          : isCheckOut
+          ? `👋 Check-Out Successful for ${res.data.employee?.full_name}`
+          : `✅ Check-In Successful for ${res.data.employee?.full_name}`
+      );
+      setScannedBarcode("");
+      fetchAttendanceRecords();
     } catch (err) {
-      const errorMsg = err.response?.data?.error || "Failed to check in";
-      showToast(errorMsg, true);
+      playBeep(true);
+      const errMsg = err.response?.data?.error || "Invalid QR code / Barcode or employee not found";
+      const errObj = {
+        success: false,
+        message: errMsg
+      };
+      setScanResult(errObj);
+      setPopupResult(errObj);
+      startPopupAutoCloseTimer();
+      showToast(errMsg, true);
     } finally {
-      setLoading(false);
+      setIsScanning(false);
+      if (barcodeInputRef.current) {
+        barcodeInputRef.current.focus();
+      }
     }
   };
 
-  const handleCheckOut = async () => {
-    setLoading(true);
-    try {
-      const body = {};
-      if (employeeId) body.employee_id = employeeId;
-      if (email) body.email = email;
 
-      const res = await api.put("/attendance/check-out", body);
-      if (res.data?.data) {
-        setTodayAttendance(res.data.data);
-      }
-      showToast("✓ Checked out successfully!");
-      fetchHistory();
-      if (isAdmin) fetchCompanySummary();
-    } catch (err) {
-      const errorMsg = err.response?.data?.error || "Failed to check out";
-      showToast(errorMsg, true);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleMarkLeaveSubmit = async (e) => {
+  // Text Form Submit
+  const handleBarcodeSubmit = async (e) => {
     if (e) e.preventDefault();
-    if (!selectedEmp) {
+    handleScanCode(scannedBarcode);
+  };
+
+  // Manual Attendance Submit
+  const handleManualSubmit = async (e) => {
+    e.preventDefault();
+    if (!manualForm.employee_id) {
       showToast("Please select an employee", true);
       return;
     }
-    setLoading(true);
+
     try {
-      const res = await api.post("/attendance/mark-leave", {
-        employee_id: selectedEmp,
-        status: targetStatus,
-        notes: leaveReason || (targetStatus === "on_leave" ? "On Leave" : ""),
-      });
-      showToast(res.data?.message || "Employee status updated successfully!");
-      setLeaveModalOpen(false);
-      setSelectedEmp("");
-      setLeaveReason("");
-      setTargetStatus("on_leave");
-      fetchCompanySummary();
+      await api.post("/attendance/manual-entry", manualForm);
+      showToast("Attendance entry saved successfully!");
+      setShowManualModal(false);
+      fetchAttendanceRecords();
     } catch (err) {
-      showToast(err.response?.data?.error || "Failed to update employee status", true);
-    } finally {
-      setLoading(false);
+      showToast(err.response?.data?.error || "Failed to save entry", true);
     }
   };
 
-  const openMarkLeaveFor = (empId, currentStatus = "on_leave") => {
-    setSelectedEmp(empId);
-    setTargetStatus(currentStatus);
-    setLeaveReason("");
-    setLeaveModalOpen(true);
+  // Export to Excel
+  const handleExportExcel = () => {
+    const exportData = attendanceRecords.map(r => ({
+      "Date": r.date,
+      "Emp ID": r.employee_code || r.employee_id,
+      "Employee Name": r.employee_name,
+      "Department": r.department,
+      "Check-In": r.check_in_time ? new Date(r.check_in_time).toLocaleTimeString() : "-",
+      "Break 1 Start": r.break_1_start ? new Date(r.break_1_start).toLocaleTimeString() : "-",
+      "Break 1 End": r.break_1_end ? new Date(r.break_1_end).toLocaleTimeString() : "-",
+      "Break 2 Start": r.break_2_start ? new Date(r.break_2_start).toLocaleTimeString() : "-",
+      "Break 2 End": r.break_2_end ? new Date(r.break_2_end).toLocaleTimeString() : "-",
+      "Total Break Time (mins)": r.total_break_time || 0,
+      "Excess Break Time (mins)": r.excess_break_time || 0,
+      "Check-Out": r.check_out_time ? new Date(r.check_out_time).toLocaleTimeString() : "-",
+      "Status": r.status?.toUpperCase(),
+      "Net Working Hours": r.total_hours || 0,
+      "Overtime (Hrs)": r.overtime || 0,
+      "Notes": r.notes || ""
+    }));
+
+    const filename = `Attendance_Report_${selectedYear}_${selectedMonth}.xlsx`;
+    const worksheet = XLSX.utils.json_to_sheet(exportData);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Attendance Report");
+    XLSX.writeFile(workbook, filename);
+    showToast("Excel report exported successfully!");
   };
 
-  const isCheckedIn = !!todayAttendance?.check_in_time;
-  const isCheckedOut = !!todayAttendance?.check_out_time;
-
-  const safeFormatDate = (dateStr, fmtStr = "MMM dd, yyyy") => {
-    if (!dateStr) return "—";
-    try {
-      const parsed = new Date(dateStr);
-      if (isNaN(parsed.getTime())) return "—";
-      return format(parsed, fmtStr);
-    } catch (_) {
-      return "—";
-    }
-  };
-
-  const formatTime = (time) => {
-    if (!time) return "--:--";
-    try {
-      const parsed = new Date(time);
-      if (isNaN(parsed.getTime())) return "--:--";
-      return format(parsed, "hh:mm a");
-    } catch (_) {
-      return "--:--";
-    }
-  };
-
-  const getDuration = () => {
-    if (!todayAttendance?.check_in_time) return null;
-    try {
-      const start = new Date(todayAttendance.check_in_time);
-      if (isNaN(start.getTime())) return null;
-      const end = todayAttendance?.check_out_time
-        ? new Date(todayAttendance.check_out_time)
-        : currentTime;
-      if (isNaN(end.getTime())) return null;
-      const totalSeconds = Math.max(0, Math.floor((end - start) / 1000));
-      const hours = Math.floor(totalSeconds / 3600);
-      const minutes = Math.floor((totalSeconds % 3600) / 60);
-      const seconds = totalSeconds % 60;
-      return `${hours}h ${minutes}m ${seconds}s`;
-    } catch (_) {
-      return null;
-    }
-  };
-
-  // Filtered list for Admin Summary
-  const filteredSummary = (companyStats.today_summary || []).filter((item) => {
-    const query = searchQuery.toLowerCase().trim();
-    const matchesSearch =
-      !query ||
-      (item.full_name && item.full_name.toLowerCase().includes(query)) ||
-      (item.employee_id && String(item.employee_id).toLowerCase().includes(query)) ||
-      (item.department && item.department.toLowerCase().includes(query)) ||
-      (item.email && item.email.toLowerCase().includes(query));
-
-    const matchesStatus =
-      statusFilter === "all" ||
-      (statusFilter === "present" && (item.status === "present" || item.status === "late")) ||
-      (statusFilter === "on_leave" && item.status === "on_leave") ||
-      (statusFilter === "absent" && item.status === "absent");
-
-    return matchesSearch && matchesStatus;
-  });
-
-  const getStatusBadge = (st) => {
-    switch (st) {
-      case "present":
-        return { bg: "#10b981", color: "#ffffff", label: "✓ Present" };
-      case "late":
-        return { bg: "#f59e0b", color: "#ffffff", label: "⚠ Late" };
-      case "on_leave":
-        return { bg: "#8b5cf6", color: "#ffffff", label: "🌴 On Leave" };
-      case "absent":
-      default:
-        return { bg: "#ef4444", color: "#ffffff", label: "✗ Absent" };
-    }
-  };
-
-  const styles = {
-    container: {
-      padding: "30px",
-      backgroundColor: "#0a0e27",
-      minHeight: "100vh",
-      color: "#ffffff",
-      fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
-    },
-    content: {
-      maxWidth: "1200px",
-      margin: "0 auto",
-    },
-    header: {
-      marginBottom: "30px",
-    },
-    title: {
-      fontSize: "28px",
-      fontWeight: "700",
-      color: "#ffffff",
-      margin: "0 0 8px 0",
-    },
-    subtitle: {
-      fontSize: "14px",
-      color: "#a0a5c0",
-      margin: 0,
-    },
-    statsGrid: {
-      display: "grid",
-      gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-      gap: "20px",
-      marginBottom: "30px",
-    },
-    statCard: {
-      background: "#1a1f3e",
-      padding: "20px",
-      borderRadius: "12px",
-      border: "1px solid #2a2f4a",
-      position: "relative",
-      overflow: "hidden",
-    },
-    statValue: {
-      fontSize: "32px",
-      fontWeight: "700",
-      color: "#ffffff",
-      margin: "12px 0 4px 0",
-    },
-    statLabel: {
-      fontSize: "13px",
-      color: "#a0a5c0",
-      fontWeight: "500",
-    },
-    statIcon: {
-      fontSize: "24px",
-      opacity: 0.85,
-    },
-    userCard: {
-      background: "linear-gradient(135deg, #1a1f3e 0%, #111633 100%)",
-      borderRadius: "12px",
-      padding: "24px",
-      marginBottom: "30px",
-      border: "1px solid #2a2f4a",
-    },
-    userInfo: {
-      display: "flex",
-      alignItems: "center",
-      gap: "20px",
-    },
-    userAvatar: {
-      width: "60px",
-      height: "60px",
-      borderRadius: "50%",
-      background: "linear-gradient(135deg, #4c9aff 0%, #764ba2 100%)",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      fontSize: "24px",
-      fontWeight: "700",
-      color: "#ffffff",
-    },
-    userDetails: {
-      flex: 1,
-    },
-    userName: {
-      fontSize: "20px",
-      fontWeight: "700",
-      color: "#ffffff",
-      marginBottom: "4px",
-    },
-    userEmail: {
-      fontSize: "14px",
-      color: "#a0a5c0",
-      marginBottom: "8px",
-    },
-    userMeta: {
-      display: "flex",
-      gap: "20px",
-      fontSize: "13px",
-      color: "#4c9aff",
-    },
-    adminNavContainer: {
-      display: "flex",
-      gap: "12px",
-      marginBottom: "24px",
-      flexWrap: "wrap",
-    },
-    adminTabBtn: {
-      padding: "12px 20px",
-      borderRadius: "10px",
-      background: "#1a1f3e",
-      color: "#a0a5c0",
-      border: "1px solid #2a2f4a",
-      fontWeight: "600",
-      fontSize: "14px",
-      cursor: "pointer",
-      display: "flex",
-      alignItems: "center",
-      gap: "8px",
-      transition: "all 0.2s ease",
-    },
-    adminTabBtnActive: {
-      background: "#4c9aff",
-      color: "#ffffff",
-      borderColor: "#4c9aff",
-      boxShadow: "0 4px 14px rgba(76, 154, 255, 0.3)",
-    },
-    mainCard: {
-      background: "#1a1f3e",
-      borderRadius: "16px",
-      padding: "40px",
-      marginBottom: "30px",
-      boxShadow: "0 8px 32px rgba(0, 0, 0, 0.3)",
-      border: "1px solid #2a2f4a",
-      position: "relative",
-      overflow: "hidden",
-    },
-    mainCardDecor: {
-      position: "absolute",
-      top: "-50%",
-      right: "-10%",
-      width: "300px",
-      height: "300px",
-      background: "linear-gradient(135deg, rgba(76,154,255,0.1) 0%, rgba(118,75,162,0.1) 100%)",
-      borderRadius: "50%",
-    },
-    clockSection: {
-      textAlign: "center",
-      marginBottom: "40px",
-      position: "relative",
-      zIndex: 1,
-    },
-    currentTime: {
-      fontSize: "56px",
-      fontWeight: "700",
-      color: "#ffffff",
-      fontFamily: "monospace",
-      marginBottom: "8px",
-      letterSpacing: "2px",
-    },
-    currentDate: {
-      fontSize: "16px",
-      color: "#a0a5c0",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: "8px",
-    },
-    statusContainer: {
-      display: "flex",
-      justifyContent: "center",
-      gap: "30px",
-      marginBottom: "30px",
-      flexWrap: "wrap",
-    },
-    statusBox: {
-      textAlign: "center",
-      padding: "20px",
-      borderRadius: "12px",
-      flex: 1,
-      minWidth: "150px",
-      border: "1px solid #2a2f4a",
-    },
-    statusBoxIn: {
-      background: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
-      color: "white",
-    },
-    statusBoxOut: {
-      background: "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)",
-      color: "white",
-    },
-    statusBoxLabel: {
-      fontSize: "12px",
-      textTransform: "uppercase",
-      letterSpacing: "1px",
-      marginBottom: "8px",
-      opacity: 0.9,
-    },
-    statusBoxValue: {
-      fontSize: "24px",
-      fontWeight: "700",
-    },
-    durationCard: {
-      background: "linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)",
-      padding: "24px",
-      borderRadius: "12px",
-      textAlign: "center",
-      marginBottom: "30px",
-    },
-    durationLabel: {
-      fontSize: "14px",
-      color: "#92400e",
-      marginBottom: "8px",
-      fontWeight: "600",
-    },
-    durationValue: {
-      fontSize: "36px",
-      fontWeight: "800",
-      color: "#92400e",
-    },
-    buttonGroup: {
-      display: "flex",
-      gap: "20px",
-      justifyContent: "center",
-    },
-    button: {
-      padding: "12px 28px",
-      fontSize: "15px",
-      fontWeight: "600",
-      border: "none",
-      borderRadius: "8px",
-      cursor: "pointer",
-      transition: "all 0.2s",
-      display: "flex",
-      alignItems: "center",
-      gap: "8px",
-    },
-    checkInBtn: {
-      background: "#10b981",
-      color: "white",
-    },
-    checkOutBtn: {
-      background: "#ef4444",
-      color: "white",
-    },
-    disabledBtn: {
-      background: "#2a2f4a",
-      color: "#6c72a0",
-      cursor: "not-allowed",
-    },
-    historySection: {
-      background: "#1a1f3e",
-      borderRadius: "12px",
-      padding: "32px",
-      boxShadow: "0 8px 32px rgba(0, 0, 0, 0.3)",
-      border: "1px solid #2a2f4a",
-      marginBottom: "30px",
-    },
-    historyHeader: {
-      display: "flex",
-      justifyContent: "space-between",
-      alignItems: "center",
-      marginBottom: "24px",
-      paddingBottom: "16px",
-      borderBottom: "2px solid #2a2f4a",
-      flexWrap: "wrap",
-      gap: "12px",
-    },
-    historyTitle: {
-      fontSize: "20px",
-      fontWeight: "600",
-      color: "#ffffff",
-      display: "flex",
-      alignItems: "center",
-      gap: "8px",
-    },
-    historyCount: {
-      fontSize: "13px",
-      color: "#a0a5c0",
-      background: "#0a0e27",
-      padding: "4px 12px",
-      borderRadius: "20px",
-      fontWeight: "600",
-    },
-    table: {
-      width: "100%",
-      borderCollapse: "collapse",
-    },
-    th: {
-      textAlign: "left",
-      padding: "12px 16px",
-      fontSize: "12px",
-      fontWeight: "600",
-      color: "#a0a5c0",
-      textTransform: "uppercase",
-      letterSpacing: "0.5px",
-      borderBottom: "1px solid #2a2f4a",
-    },
-    td: {
-      padding: "14px 16px",
-      fontSize: "14px",
-      color: "#e0e5f0",
-      borderBottom: "1px solid #2a2f4a",
-    },
-    statusBadge: {
-      display: "inline-flex",
-      alignItems: "center",
-      gap: "4px",
-      padding: "4px 12px",
-      borderRadius: "20px",
-      fontSize: "12px",
-      fontWeight: "600",
-    },
-    emptyState: {
-      textAlign: "center",
-      padding: "60px",
-      color: "#6c72a0",
-    },
-    toast: {
-      position: "fixed",
-      bottom: "24px",
-      right: "24px",
-      padding: "12px 20px",
-      borderRadius: "8px",
-      fontSize: "14px",
-      fontWeight: "500",
-      zIndex: 1000,
-      animation: "slideInRight 0.3s ease",
-      boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
-    },
-    toastSuccess: {
-      background: "#10b981",
-      color: "white",
-    },
-    toastError: {
-      background: "#ef4444",
-      color: "white",
-    },
-    // Filter controls
-    controlsContainer: {
-      display: "flex",
-      gap: "12px",
-      alignItems: "center",
-      flexWrap: "wrap",
-    },
-    searchInput: {
-      padding: "8px 14px",
-      borderRadius: "8px",
-      background: "#0a0e27",
-      border: "1px solid #2a2f4a",
-      color: "#ffffff",
-      fontSize: "14px",
-      minWidth: "220px",
-    },
-    selectInput: {
-      padding: "8px 14px",
-      borderRadius: "8px",
-      background: "#0a0e27",
-      border: "1px solid #2a2f4a",
-      color: "#ffffff",
-      fontSize: "14px",
-    },
-    actionBtn: {
-      padding: "8px 16px",
-      borderRadius: "8px",
-      background: "#8b5cf6",
-      color: "#ffffff",
-      border: "none",
-      fontWeight: "600",
-      fontSize: "13px",
-      cursor: "pointer",
-      display: "flex",
-      alignItems: "center",
-      gap: "6px",
-    },
-    // Employee Leave Card Grid
-    leaveGrid: {
-      display: "grid",
-      gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
-      gap: "20px",
-      marginTop: "20px",
-    },
-    leaveCard: {
-      background: "#0a0e27",
-      border: "1px solid #2a2f4a",
-      borderRadius: "12px",
-      padding: "20px",
-      display: "flex",
-      flexDirection: "column",
-      gap: "12px",
-    },
-    modalOverlay: {
-      position: "fixed",
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      backgroundColor: "rgba(0, 0, 0, 0.75)",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      zIndex: 1100,
-      padding: "20px",
-    },
-    modalContent: {
-      background: "#1a1f3e",
-      border: "1px solid #2a2f4a",
-      borderRadius: "16px",
-      padding: "30px",
-      width: "100%",
-      maxWidth: "500px",
-      boxShadow: "0 10px 40px rgba(0,0,0,0.5)",
-    },
-  };
+  // Selected Employee for ID Card Modal
+  const currentCardEmp = employees.find(e => String(e.id) === String(idCardEmployeeId)) || employees[0];
 
   return (
-    <>
-      <style>
-        {`
-          @keyframes slideInRight {
-            from {
-              transform: translateX(100%);
-              opacity: 0;
-            }
-            to {
-              transform: translateX(0);
-              opacity: 1;
-            }
-          }
-          
-          .stat-card {
-            transition: all 0.3s ease;
-          }
-          
-          button {
-            transition: all 0.2s ease;
-          }
-          
-          button:hover:not(:disabled) {
-            opacity: 0.85;
-            transform: translateY(-1px);
-          }
-          
-          button:active:not(:disabled) {
-            transform: translateY(0);
-          }
-          
-          .stat-card:hover {
-            transform: translateY(-4px);
-            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
-          }
-          
-          tr:hover {
-            background-color: #0f132e;
-          }
-          
-          input:focus, select:focus, textarea:focus {
-            outline: none;
-            border-color: #4c9aff;
-            box-shadow: 0 0 0 2px rgba(76, 154, 255, 0.2);
-          }
-        `}
-      </style>
-
-      <div style={styles.container}>
-        <div style={styles.content}>
-          {/* Header */}
-          <div style={styles.header}>
-            <h1 style={styles.title}>Attendance Tracker</h1>
-            <p style={styles.subtitle}>
-              {isAdmin ? "Admin Overview & Employee Attendance Management" : "Track your daily attendance with ease"}
-            </p>
+    <div style={styles.container}>
+      {/* Top Header Card */}
+      <div style={styles.headerCard}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "15px" }}>
+          <div>
+            <h1 style={styles.pageTitle}>Attendance Module</h1>
+            <p style={styles.pageSubtitle}>Manage employee camera barcode scanning, dashboards, records, and reports</p>
           </div>
-
-          {/* Stats Cards */}
-          <div style={styles.statsGrid}>
-            {isAdmin ? (
-              <>
-                <div className="stat-card" style={styles.statCard}>
-                  <FaUsers style={styles.statIcon} color="#4c9aff" />
-                  <div style={styles.statValue}>{companyStats.total_employees}</div>
-                  <div style={styles.statLabel}>Total Employees</div>
-                </div>
-                <div className="stat-card" style={styles.statCard}>
-                  <FaCheckCircle style={styles.statIcon} color="#10b981" />
-                  <div style={styles.statValue}>{companyStats.present_employees}</div>
-                  <div style={styles.statLabel}>Present Today</div>
-                </div>
-                <div 
-                  className="stat-card" 
-                  style={{...styles.statCard, cursor: "pointer"}}
-                  onClick={() => setAdminTab("leave")}
-                >
-                  <FaPlaneDeparture style={styles.statIcon} color="#8b5cf6" />
-                  <div style={styles.statValue}>{companyStats.on_leave_employees}</div>
-                  <div style={styles.statLabel}>Employees on Leave</div>
-                </div>
-                <div className="stat-card" style={styles.statCard}>
-                  <FaTimesCircle style={styles.statIcon} color="#ef4444" />
-                  <div style={styles.statValue}>{companyStats.absent_employees}</div>
-                  <div style={styles.statLabel}>Absent Today</div>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="stat-card" style={styles.statCard}>
-                  <FaChartLine style={styles.statIcon} color="#4c9aff" />
-                  <div style={styles.statValue}>{stats.attendanceRate}%</div>
-                  <div style={styles.statLabel}>Attendance Rate</div>
-                </div>
-                <div className="stat-card" style={styles.statCard}>
-                  <FaCheckCircle style={styles.statIcon} color="#10b981" />
-                  <div style={styles.statValue}>{stats.presentDays}</div>
-                  <div style={styles.statLabel}>Days Present</div>
-                </div>
-                <div className="stat-card" style={styles.statCard}>
-                  <FaHistory style={styles.statIcon} color="#f59e0b" />
-                  <div style={styles.statValue}>{stats.totalDays}</div>
-                  <div style={styles.statLabel}>Total Days</div>
-                </div>
-              </>
-            )}
+          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+            <button onClick={() => setShowIdCardModal(true)} style={styles.idCardButton}>
+              <FaIdCard style={{ marginRight: "6px" }} /> Employee ID Cards
+            </button>
+            <button onClick={handleExportExcel} style={styles.excelButton}>
+              <FaFileExcel style={{ marginRight: "6px" }} /> Export Excel
+            </button>
+            <button onClick={() => window.print()} style={styles.pdfButton}>
+              <FaPrint style={{ marginRight: "6px" }} /> Print Report
+            </button>
           </div>
+        </div>
 
-          {/* User Info Card */}
-          <div style={{ background: '#111827', border: '1px solid #1f2937', borderRadius: '12px', padding: '16px 20px', marginBottom: '24px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-              <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: 'linear-gradient(135deg, #38bdf8, #2563eb)', color: '#fff', fontSize: '20px', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                {(username || "E").charAt(0).toUpperCase()}
-              </div>
-              <div>
-                <div style={{ fontSize: '18px', fontWeight: '700', color: '#ffffff' }}>{username}</div>
-                <div style={{ fontSize: '13px', color: '#9ca3af', marginTop: '2px' }}>{email}</div>
-                <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginTop: '6px', fontSize: '13px' }}>
-                  <span style={{ color: '#e2e8f0', cursor: 'default', textDecoration: 'none', fontWeight: '500' }}>
-                    🆔 {isAdmin ? "Role: Admin" : `Employee ID: ${userObj?.employee_id || userObj?.emp_id || (employeeId ? `EMP-${employeeId}` : "N/A")}`}
-                  </span>
-                  <span style={{ color: '#e2e8f0', cursor: 'default', textDecoration: 'none', fontWeight: '500' }}>
-                    📍 Office: Madhavaram
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Admin Navigation Tabs */}
-          {isAdmin && (
-            <div style={styles.adminNavContainer}>
-              <button
-                onClick={() => setAdminTab("summary")}
-                style={{
-                  ...styles.adminTabBtn,
-                  ...(adminTab === "summary" ? styles.adminTabBtnActive : {}),
-                }}
-              >
-                <FaClipboardList /> View Today's Attendance Summary
-              </button>
-              <button
-                onClick={() => setAdminTab("leave")}
-                style={{
-                  ...styles.adminTabBtn,
-                  ...(adminTab === "leave" ? styles.adminTabBtnActive : {}),
-                }}
-              >
-                <FaPlaneDeparture /> Employees on Leave ({companyStats.on_leave_employees})
-              </button>
-              <button
-                onClick={() => setAdminTab("punch")}
-                style={{
-                  ...styles.adminTabBtn,
-                  ...(adminTab === "punch" ? styles.adminTabBtnActive : {}),
-                }}
-              >
-                <FaClock /> My Attendance Punch
-              </button>
-            </div>
-          )}
-
-          {/* ADMIN TAB 1: Today's Attendance Summary */}
-          {isAdmin && adminTab === "summary" && (
-            <div style={styles.historySection}>
-              <div style={styles.historyHeader}>
-                <h3 style={styles.historyTitle}>
-                  <FaClipboardList /> Today's Attendance Summary
-                </h3>
-
-                <div style={styles.controlsContainer}>
-                  <div style={{ position: "relative" }}>
-                    <input
-                      type="text"
-                      placeholder="Search by name, ID, department..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      style={styles.searchInput}
-                    />
-                  </div>
-
-                  <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                    style={styles.selectInput}
-                  >
-                    <option value="all">All Statuses</option>
-                    <option value="present">Present / Late</option>
-                    <option value="on_leave">On Leave</option>
-                    <option value="absent">Absent</option>
-                  </select>
-
-                  <button
-                    onClick={() => openMarkLeaveFor("", "on_leave")}
-                    style={styles.actionBtn}
-                  >
-                    <FaPlusCircle /> Mark Leave / Status
-                  </button>
-                </div>
-              </div>
-
-              <div style={{ overflowX: "auto" }}>
-                <table style={styles.table}>
-                  <thead>
-                    <tr>
-                      <th style={styles.th}>Employee</th>
-                      <th style={styles.th}>Department</th>
-                      <th style={styles.th}>Check In</th>
-                      <th style={styles.th}>Check Out</th>
-                      <th style={styles.th}>Duration</th>
-                      <th style={styles.th}>Status</th>
-                      <th style={styles.th}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredSummary.length === 0 ? (
-                      <tr>
-                        <td colSpan="7" style={styles.emptyState}>
-                          <FaClipboardList size={40} style={{ marginBottom: "12px", opacity: 0.5 }} />
-                          <div>No employees match the criteria</div>
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredSummary.map((emp) => {
-                        const badge = getStatusBadge(emp.status);
-                        return (
-                          <tr key={emp.id}>
-                            <td style={styles.td}>
-                              <div style={{ fontWeight: "600", color: "#ffffff" }}>
-                                {emp.full_name}
-                              </div>
-                              <div style={{ fontSize: "12px", color: "#a0a5c0" }}>
-                                ID: {emp.employee_id || `EMP-${emp.id}`}
-                              </div>
-                            </td>
-                            <td style={styles.td}>
-                              <div>{emp.department || "General"}</div>
-                              <div style={{ fontSize: "12px", color: "#a0a5c0" }}>
-                                {emp.designation || "Staff"}
-                              </div>
-                            </td>
-                            <td style={styles.td}>{formatTime(emp.check_in_time)}</td>
-                            <td style={styles.td}>{formatTime(emp.check_out_time)}</td>
-                            <td style={styles.td}>
-                              {emp.total_hours ? `${emp.total_hours}h` : "—"}
-                            </td>
-                            <td style={styles.td}>
-                              <span
-                                style={{
-                                  ...styles.statusBadge,
-                                  background: badge.bg,
-                                  color: badge.color,
-                                }}
-                              >
-                                {badge.label}
-                              </span>
-                            </td>
-                            <td style={styles.td}>
-                              <button
-                                onClick={() => openMarkLeaveFor(emp.id, emp.status === "on_leave" ? "present" : "on_leave")}
-                                style={{
-                                  padding: "6px 12px",
-                                  borderRadius: "6px",
-                                  border: "1px solid #2a2f4a",
-                                  background: "#0a0e27",
-                                  color: "#4c9aff",
-                                  fontSize: "12px",
-                                  cursor: "pointer",
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: "4px",
-                                }}
-                              >
-                                <FaEdit /> {emp.status === "on_leave" ? "Edit Status" : "Mark Leave"}
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* ADMIN TAB 2: Employees On Leave */}
-          {isAdmin && adminTab === "leave" && (
-            <div style={styles.historySection}>
-              <div style={styles.historyHeader}>
-                <div>
-                  <h3 style={styles.historyTitle}>
-                    <FaPlaneDeparture style={{ color: "#8b5cf6" }} /> Employees on Leave Today
-                  </h3>
-                  <p style={{ fontSize: "13px", color: "#a0a5c0", margin: "4px 0 0 0" }}>
-                    Total {companyStats.employees_on_leave?.length || 0} employee(s) currently marked on leave.
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => openMarkLeaveFor("", "on_leave")}
-                  style={{ ...styles.actionBtn, background: "#8b5cf6" }}
-                >
-                  <FaPlusCircle /> Mark Employee on Leave
-                </button>
-              </div>
-
-              {!companyStats.employees_on_leave || companyStats.employees_on_leave.length === 0 ? (
-                <div style={styles.emptyState}>
-                  <FaPlaneDeparture size={48} style={{ marginBottom: "16px", color: "#8b5cf6", opacity: 0.6 }} />
-                  <div style={{ fontSize: "16px", fontWeight: "600", color: "#ffffff" }}>
-                    No Employees on Leave Today
-                  </div>
-                  <div style={{ fontSize: "13px", marginTop: "8px", color: "#a0a5c0" }}>
-                    All available employees are marked working or present.
-                  </div>
-                </div>
-              ) : (
-                <div style={styles.leaveGrid}>
-                  {companyStats.employees_on_leave.map((emp) => (
-                    <div key={emp.id} style={styles.leaveCard}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                        <div style={{
-                          width: "44px",
-                          height: "44px",
-                          borderRadius: "50%",
-                          background: "#8b5cf6",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          fontSize: "18px",
-                          fontWeight: "700",
-                          color: "white"
-                        }}>
-                          {(emp.full_name || "E").charAt(0).toUpperCase()}
-                        </div>
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontWeight: "700", fontSize: "15px", color: "#ffffff" }}>
-                            {emp.full_name}
-                          </div>
-                          <div style={{ fontSize: "12px", color: "#a0a5c0" }}>
-                            ID: {emp.employee_id || `EMP-${emp.id}`}
-                          </div>
-                        </div>
-                        <span style={{
-                          ...styles.statusBadge,
-                          background: "#8b5cf6",
-                          color: "white",
-                        }}>
-                          🌴 On Leave
-                        </span>
-                      </div>
-
-                      <div style={{ fontSize: "13px", color: "#e0e5f0" }}>
-                        <strong>Dept:</strong> {emp.department || "General"} • {emp.designation || "Staff"}
-                      </div>
-
-                      {emp.notes && (
-                        <div style={{
-                          fontSize: "12px",
-                          background: "#1a1f3e",
-                          padding: "8px 12px",
-                          borderRadius: "6px",
-                          color: "#a0a5c0",
-                          fontStyle: "italic"
-                        }}>
-                          "{emp.notes}"
-                        </div>
-                      )}
-
-                      <div style={{ marginTop: "auto", paddingTop: "8px" }}>
-                        <button
-                          onClick={() => handleMarkLeaveSubmit(null, emp.id, "present", "Back from leave")}
-                          style={{
-                            width: "100%",
-                            padding: "8px",
-                            borderRadius: "6px",
-                            background: "#10b981",
-                            color: "white",
-                            border: "none",
-                            fontSize: "12px",
-                            fontWeight: "600",
-                            cursor: "pointer",
-                          }}
-                        >
-                          Mark Present (End Leave)
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* MAIN ATTENDANCE CARD (Always visible for non-admin, or when admin tab is "punch" or summary) */}
-          {(!isAdmin || adminTab === "punch") && (
-            <div style={styles.mainCard}>
-              <div style={styles.mainCardDecor}></div>
-              
-              <div style={styles.clockSection}>
-                <div style={styles.currentTime}>
-                  {format(currentTime, "hh:mm:ss a")}
-                </div>
-                <div style={styles.currentDate}>
-                  <FaCalendarAlt />
-                  <span>{format(currentTime, "EEEE, MMMM d, yyyy")}</span>
-                </div>
-              </div>
-
-              <div style={styles.statusContainer}>
-                <div style={{...styles.statusBox, ...styles.statusBoxIn}}>
-                  <div style={styles.statusBoxLabel}>
-                    <FaClock /> Check In
-                  </div>
-                  <div style={styles.statusBoxValue}>
-                    {formatTime(todayAttendance?.check_in_time)}
-                  </div>
-                </div>
-                <div style={{...styles.statusBox, ...styles.statusBoxOut}}>
-                  <div style={styles.statusBoxLabel}>
-                    <FaClock /> Check Out
-                  </div>
-                  <div style={styles.statusBoxValue}>
-                    {formatTime(todayAttendance?.check_out_time)}
-                  </div>
-                </div>
-              </div>
-
-              {isCheckedIn && (
-                <div style={styles.durationCard}>
-                  <div style={styles.durationLabel}>Today's Duration</div>
-                  <div style={styles.durationValue}>
-                    {getDuration() || "Calculating..."}
-                  </div>
-                </div>
-              )}
-
-              <div style={styles.buttonGroup}>
-                <button
-                  onClick={handleCheckIn}
-                  disabled={loading || (isCheckedIn && !isCheckedOut)}
-                  style={{
-                    ...styles.button,
-                    ...styles.checkInBtn,
-                    ...((loading || (isCheckedIn && !isCheckedOut)) && styles.disabledBtn),
-                  }}
-                >
-                  <FaSignInAlt /> {loading ? "Processing..." : isCheckedOut ? "Re-Check In" : "Check In"}
-                </button>
-                <button
-                  onClick={handleCheckOut}
-                  disabled={loading || !isCheckedIn}
-                  style={{
-                    ...styles.button,
-                    ...styles.checkOutBtn,
-                    ...((loading || !isCheckedIn) && styles.disabledBtn),
-                  }}
-                >
-                  <FaSignOutAlt /> {loading ? "Processing..." : isCheckedOut ? "Update Check Out" : "Check Out"}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* History Section for logged in user */}
-          {(!isAdmin || adminTab === "punch") && (
-            <div style={styles.historySection}>
-              <div style={styles.historyHeader}>
-                <h3 style={styles.historyTitle}>
-                  <FaHistory /> Attendance History
-                </h3>
-                <span style={styles.historyCount}>
-                  {Array.isArray(attendanceHistory) ? attendanceHistory.length : 0} records
-                </span>
-              </div>
-
-              <div style={{ overflowX: "auto" }}>
-                <table style={styles.table}>
-                  <thead>
-                    <tr>
-                      <th style={styles.th}>Date</th>
-                      <th style={styles.th}>Day</th>
-                      <th style={styles.th}>Check In</th>
-                      <th style={styles.th}>Check Out</th>
-                      <th style={styles.th}>Duration</th>
-                      <th style={styles.th}>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {!Array.isArray(attendanceHistory) || attendanceHistory.length === 0 ? (
-                      <tr>
-                        <td colSpan="6" style={styles.emptyState}>
-                          <FaHistory size={48} style={{ marginBottom: "16px", opacity: 0.5 }} />
-                          <div>No attendance records yet</div>
-                          <div style={{ fontSize: "13px", marginTop: "8px" }}>
-                            Check in to start tracking
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      attendanceHistory.map((rec) => {
-                        if (!rec) return null;
-                        const status = rec.status === "present"
-                          ? { bg: "#10b981", color: "white", icon: "✓", label: "Present" }
-                          : rec.status === "late"
-                          ? { bg: "#f59e0b", color: "white", icon: "⚠", label: "Late" }
-                          : rec.status === "on_leave"
-                          ? { bg: "#8b5cf6", color: "white", icon: "🌴", label: "On Leave" }
-                          : { bg: "#ef4444", color: "white", icon: "✗", label: "Absent" };
-
-                        return (
-                          <tr key={rec.id || Math.random()}>
-                            <td style={styles.td}>
-                              {safeFormatDate(rec.date, "MMM dd, yyyy")}
-                            </td>
-                            <td style={{...styles.td, color: "#a0a5c0"}}>
-                              {safeFormatDate(rec.date, "EEE")}
-                            </td>
-                            <td style={styles.td}>
-                              {formatTime(rec.check_in_time)}
-                            </td>
-                            <td style={styles.td}>
-                              {formatTime(rec.check_out_time)}
-                            </td>
-                            <td style={styles.td}>
-                              {rec.total_hours ? `${rec.total_hours}h` : "—"}
-                            </td>
-                            <td style={styles.td}>
-                              <span
-                                style={{
-                                  ...styles.statusBadge,
-                                  background: status.bg,
-                                  color: status.color,
-                                }}
-                              >
-                                {status.icon} {status.label}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+        {/* Navigation Tabs */}
+        <div style={styles.tabsContainer}>
+          <button
+            style={activeTab === "scanner" ? styles.activeTab : styles.tab}
+            onClick={() => setActiveTab("scanner")}
+          >
+            <FaBarcode style={{ marginRight: "8px" }} /> Barcode & Camera Scanner
+          </button>
+          <button
+            style={activeTab === "dashboard" ? styles.activeTab : styles.tab}
+            onClick={() => setActiveTab("dashboard")}
+          >
+            <FaChartBar style={{ marginRight: "8px" }} /> Dashboard
+          </button>
+          <button
+            style={activeTab === "history" ? styles.activeTab : styles.tab}
+            onClick={() => setActiveTab("history")}
+          >
+            <FaHistory style={{ marginRight: "8px" }} /> Attendance Records
+          </button>
+          <button
+            style={activeTab === "reports" ? styles.activeTab : styles.tab}
+            onClick={() => setActiveTab("reports")}
+          >
+            <FaFileAlt style={{ marginRight: "8px" }} /> Reports
+          </button>
         </div>
       </div>
 
-      {/* Modal for Admin to Mark Leave / Update Status */}
-      {leaveModalOpen && (
-        <div style={styles.modalOverlay} onClick={() => setLeaveModalOpen(false)}>
-          <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
-              <h3 style={{ margin: 0, fontSize: "18px", color: "#ffffff", display: "flex", alignItems: "center", gap: "8px" }}>
-                <FaPlaneDeparture color="#8b5cf6" /> Update Employee Attendance / Leave
-              </h3>
-              <button
-                onClick={() => setLeaveModalOpen(false)}
-                style={{ background: "none", border: "none", color: "#a0a5c0", fontSize: "18px", cursor: "pointer" }}
-              >
-                <FaTimes />
-              </button>
+      {/* Toast Notification */}
+      {toast && (
+        <div style={{ ...styles.toast, backgroundColor: toast.isError ? "#ef4444" : "#10b981" }}>
+          {toast.msg}
+        </div>
+      )}
+
+      {/* ================= TAB 1: BARCODE & CAMERA SCANNER ================= */}
+      {activeTab === "scanner" && (
+        <div style={styles.contentCard}>
+          <div style={{ textAlign: "center", maxWidth: "680px", margin: "0 auto", padding: "10px 0" }}>
+            
+            {/* Camera Toggle Control */}
+            <div style={{ marginBottom: "20px", display: "flex", justifyContent: "center", gap: "12px", flexWrap: "wrap" }}>
+              {!isCameraActive ? (
+                <button
+                  onClick={() => setIsCameraActive(true)}
+                  style={{
+                    backgroundColor: "#0284c7",
+                    color: "#fff",
+                    border: "none",
+                    padding: "12px 24px",
+                    borderRadius: "12px",
+                    fontSize: "15px",
+                    fontWeight: "bold",
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    boxShadow: "0 4px 15px rgba(2, 132, 199, 0.4)",
+                    transition: "all 0.2s ease"
+                  }}
+                >
+                  <FaCamera style={{ marginRight: "8px", fontSize: "18px" }} /> Enable Live Camera Scan
+                </button>
+              ) : (
+                <button
+                  onClick={() => setIsCameraActive(false)}
+                  style={{
+                    backgroundColor: "#ef4444",
+                    color: "#fff",
+                    border: "none",
+                    padding: "12px 24px",
+                    borderRadius: "12px",
+                    fontSize: "15px",
+                    fontWeight: "bold",
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    boxShadow: "0 4px 15px rgba(239, 68, 68, 0.4)"
+                  }}
+                >
+                  <FaStopCircle style={{ marginRight: "8px", fontSize: "18px" }} /> Stop Camera Scan
+                </button>
+              )}
             </div>
 
-            <form onSubmit={handleMarkLeaveSubmit}>
-              <div style={{ marginBottom: "16px" }}>
-                <label style={{ display: "block", fontSize: "13px", color: "#a0a5c0", marginBottom: "6px" }}>
-                  Select Employee *
-                </label>
+            {/* Camera Viewport Container */}
+            {isCameraActive && (
+              <div style={{
+                position: "relative",
+                width: "100%",
+                maxWidth: "480px",
+                margin: "0 auto 25px auto",
+                borderRadius: "16px",
+                overflow: "hidden",
+                border: "3px solid #38bdf8",
+                boxShadow: "0 0 25px rgba(56, 189, 248, 0.3)",
+                backgroundColor: "#000"
+              }}>
+                <div id="camera-reader" style={{ width: "100%" }}></div>
+                
+                {/* Visual Target Frame Overlay */}
+                <div style={{
+                  position: "absolute",
+                  top: 0, left: 0, right: 0, bottom: 0,
+                  pointerEvents: "none",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center"
+                }}>
+                  <div style={{
+                    width: "220px",
+                    height: "220px",
+                    border: "2px dashed #38bdf8",
+                    borderRadius: "16px",
+                    boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.4)",
+                    position: "relative"
+                  }}>
+                    <div style={{
+                      position: "absolute",
+                      top: "50%",
+                      left: "5%",
+                      right: "5%",
+                      height: "2px",
+                      backgroundColor: "#ef4444",
+                      boxShadow: "0 0 8px #ef4444",
+                      animation: "scanLine 2s infinite alternate ease-in-out"
+                    }}></div>
+                  </div>
+                </div>
+                
+                <div style={{
+                  backgroundColor: "rgba(15, 23, 42, 0.9)",
+                  color: "#38bdf8",
+                  padding: "8px",
+                  fontSize: "12px",
+                  fontWeight: "bold",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.5px"
+                }}>
+                  📷 Position Employee QR Code / ID Card inside box
+                </div>
+                <div style={{ backgroundColor: "#1e293b", color: "#facc15", padding: "6px", fontSize: "11px" }}>
+                  💡 Tip: If scanning from a mobile phone screen, reduce phone brightness to avoid camera glare.
+                </div>
+              </div>
+            )}
+
+            {cameraError && (
+              <div style={{ backgroundColor: "#7f1d1d", color: "#f87171", padding: "12px", borderRadius: "10px", marginBottom: "20px", fontSize: "13px" }}>
+                ⚠️ {cameraError}
+              </div>
+            )}
+
+            {!isCameraActive && (
+              <div style={styles.scannerIconBox}>
+                <FaBarcode style={{ fontSize: "50px", color: "#38bdf8" }} />
+              </div>
+            )}
+
+            <h2 style={{ fontSize: "22px", color: "#f8fafc", marginBottom: "8px" }}>
+              Scan Employee ID Card
+            </h2>
+            <p style={{ color: "#94a3b8", fontSize: "14px", marginBottom: "25px" }}>
+              Scan barcode via device camera or automatic handheld scanner for instant <strong>Check-In</strong> / <strong>Check-Out</strong>.
+            </p>
+
+            {/* Hardware Reader Input */}
+            <form onSubmit={handleBarcodeSubmit} style={{ display: "flex", gap: "10px", marginBottom: "30px" }}>
+              <input
+                ref={barcodeInputRef}
+                type="text"
+                value={scannedBarcode}
+                onChange={(e) => setScannedBarcode(e.target.value)}
+                placeholder="Scan or enter Barcode / Employee ID..."
+                style={styles.scannerInput}
+                autoFocus
+              />
+              <button type="submit" style={styles.scanButton} disabled={isScanning}>
+                {isScanning ? "Processing..." : "Submit"}
+              </button>
+            </form>
+
+            {/* Scan Confirmation Result Card */}
+            {scanResult && (
+              <div style={{
+                backgroundColor: scanResult.scan_action === "already_completed" ? "#854d0e" : scanResult.success ? "#064e3b" : "#7f1d1d",
+                border: `2px solid ${scanResult.scan_action === "already_completed" ? "#eab308" : scanResult.success ? "#10b981" : "#ef4444"}`,
+                borderRadius: "16px",
+                padding: "24px",
+                textAlign: "left",
+                boxShadow: "0 10px 25px rgba(0,0,0,0.5)"
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "14px", marginBottom: "16px" }}>
+                  {scanResult.success ? (
+                    <FaCheckCircle style={{ fontSize: "36px", color: scanResult.scan_action === "already_completed" ? "#fde047" : "#34d399" }} />
+                  ) : (
+                    <FaTimesCircle style={{ fontSize: "36px", color: "#f87171" }} />
+                  )}
+                  <div>
+                    <h3 style={{ fontSize: "20px", color: "#fff", margin: 0, fontWeight: "bold" }}>
+                      {scanResult.scan_action === "check_in" && "✅ Check-In Successful"}
+                      {scanResult.scan_action === "check_out" && "👋 Check-Out Successful"}
+                      {scanResult.scan_action === "already_completed" && "⚠️ Attendance Completed Today"}
+                      {!scanResult.success && "Scan Error"}
+                    </h3>
+                    <div style={{ fontSize: "14px", color: "#e2e8f0", marginTop: "4px" }}>{scanResult.message}</div>
+                  </div>
+                </div>
+
+                {scanResult.employee && (
+                  <div style={{ backgroundColor: "rgba(0,0,0,0.35)", padding: "18px", borderRadius: "12px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px", fontSize: "14px", color: "#f8fafc" }}>
+                    <div><span style={{ color: "#94a3b8" }}>Employee Name:</span> <strong style={{ color: "#38bdf8", fontSize: "15px" }}>{scanResult.employee.full_name}</strong></div>
+                    <div><span style={{ color: "#94a3b8" }}>Employee ID:</span> <strong>{scanResult.employee.employee_id}</strong></div>
+                    <div><span style={{ color: "#94a3b8" }}>Department:</span> <strong>{scanResult.employee.department || "N/A"}</strong></div>
+                    <div><span style={{ color: "#94a3b8" }}>Designation:</span> <strong>{scanResult.employee.designation || "N/A"}</strong></div>
+                    
+                    {scanResult.data?.check_in_time && (
+                      <div><span style={{ color: "#94a3b8" }}>Entry Time (Check-In):</span> <strong style={{ color: "#34d399", fontSize: "15px" }}>{new Date(scanResult.data.check_in_time).toLocaleTimeString()}</strong></div>
+                    )}
+                    {scanResult.data?.check_out_time ? (
+                      <div><span style={{ color: "#94a3b8" }}>Exit Time (Check-Out):</span> <strong style={{ color: "#60a5fa", fontSize: "15px" }}>{new Date(scanResult.data.check_out_time).toLocaleTimeString()}</strong></div>
+                    ) : (
+                      <div><span style={{ color: "#94a3b8" }}>Exit Time:</span> <span style={{ color: "#fbbf24", fontStyle: "italic" }}>Currently On Duty</span></div>
+                    )}
+                    
+                    {scanResult.data?.total_hours > 0 && (
+                      <div style={{ gridColumn: "span 2", borderTop: "1px solid rgba(255,255,255,0.1)", paddingTop: "8px", marginTop: "4px" }}>
+                        <span style={{ color: "#94a3b8" }}>Total Working Hours:</span> <strong style={{ color: "#f472b6", fontSize: "16px" }}>{scanResult.data.total_hours} Hours</strong>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 2: DASHBOARD ================= */}
+      {activeTab === "dashboard" && (
+        <div>
+          {/* Filters Bar */}
+          <div style={styles.filterCard}>
+            <div style={styles.filterGrid}>
+              <div>
+                <label style={styles.filterLabel}>Employee</label>
                 <select
-                  value={selectedEmp}
-                  onChange={(e) => setSelectedEmp(e.target.value)}
-                  required
-                  style={{ ...styles.selectInput, width: "100%" }}
+                  value={selectedEmployee}
+                  onChange={(e) => setSelectedEmployee(e.target.value)}
+                  style={styles.filterSelect}
                 >
-                  <option value="">-- Choose Employee --</option>
-                  {(companyStats.today_summary || []).map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.full_name} ({emp.employee_id || `EMP-${emp.id}`}) - {emp.department || "General"}
+                  <option value="">All Employees</option>
+                  {employees.map(emp => (
+                    <option key={emp.id} value={emp.id}>{emp.full_name} ({emp.employee_id})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={styles.filterLabel}>Month</label>
+                <select
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                  style={styles.filterSelect}
+                >
+                  {Array.from({ length: 12 }, (_, i) => (
+                    <option key={i + 1} value={i + 1}>
+                      {new Date(2000, i).toLocaleString("default", { month: "long" })}
                     </option>
                   ))}
                 </select>
               </div>
 
-              <div style={{ marginBottom: "16px" }}>
-                <label style={{ display: "block", fontSize: "13px", color: "#a0a5c0", marginBottom: "6px" }}>
-                  Attendance Status *
-                </label>
+              <div>
+                <label style={styles.filterLabel}>Year</label>
+                <input
+                  type="number"
+                  value={selectedYear}
+                  onChange={(e) => setSelectedYear(Number(e.target.value))}
+                  style={styles.filterSelect}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Stats Grid */}
+          <div style={styles.statsGrid}>
+            <div style={{ ...styles.statCard, borderLeft: "5px solid #3b82f6" }}>
+              <div style={styles.statTitle}>Total Working Days</div>
+              <div style={styles.statValue}>{dashboardStats.total_working_days}</div>
+              <div style={styles.statDesc}>Recorded working entries</div>
+            </div>
+
+            <div style={{ ...styles.statCard, borderLeft: "5px solid #10b981" }}>
+              <div style={styles.statTitle}>Present Days</div>
+              <div style={{ ...styles.statValue, color: "#10b981" }}>{dashboardStats.present_days}</div>
+              <div style={styles.statDesc}>Full present attendance</div>
+            </div>
+
+            <div style={{ ...styles.statCard, borderLeft: "5px solid #ef4444" }}>
+              <div style={styles.statTitle}>Absent Days</div>
+              <div style={{ ...styles.statValue, color: "#ef4444" }}>{dashboardStats.absent_days}</div>
+              <div style={styles.statDesc}>Unexcused absentees</div>
+            </div>
+
+            <div style={{ ...styles.statCard, borderLeft: "5px solid #8b5cf6" }}>
+              <div style={styles.statTitle}>Paid Leave (PL)</div>
+              <div style={{ ...styles.statValue, color: "#8b5cf6" }}>{dashboardStats.paid_leave}</div>
+              <div style={styles.statDesc}>Approved paid leave</div>
+            </div>
+
+            <div style={{ ...styles.statCard, borderLeft: "5px solid #f59e0b" }}>
+              <div style={styles.statTitle}>Half Days</div>
+              <div style={{ ...styles.statValue, color: "#f59e0b" }}>{dashboardStats.half_days}</div>
+              <div style={styles.statDesc}>Half day shifts</div>
+            </div>
+
+            <div style={{ ...styles.statCard, borderLeft: "5px solid #06b6d4" }}>
+              <div style={styles.statTitle}>Permissions</div>
+              <div style={{ ...styles.statValue, color: "#06b6d4" }}>{dashboardStats.permissions}</div>
+              <div style={styles.statDesc}>Approved permissions</div>
+            </div>
+
+            <div style={{ ...styles.statCard, borderLeft: "5px solid #ec4899" }}>
+              <div style={styles.statTitle}>Late Entries</div>
+              <div style={{ ...styles.statValue, color: "#ec4899" }}>{dashboardStats.late_entries}</div>
+              <div style={styles.statDesc}>Late check-ins</div>
+            </div>
+
+            <div style={{ ...styles.statCard, borderLeft: "5px solid #eab308" }}>
+              <div style={styles.statTitle}>Total Working Hours</div>
+              <div style={{ ...styles.statValue, color: "#eab308" }}>{dashboardStats.total_hours || 0} hrs</div>
+              <div style={styles.statDesc}>Accumulated duty hours</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 3: ATTENDANCE RECORDS ================= */}
+      {activeTab === "history" && (
+        <div style={styles.contentCard}>
+          {/* Controls Bar */}
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "20px", flexWrap: "wrap", gap: "15px" }}>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <input
+                type="text"
+                placeholder="Search Employee / ID..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                style={styles.searchInput}
+              />
+
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                style={styles.filterSelectSmall}
+              >
+                <option value="all">All Statuses</option>
+                <option value="present">Present</option>
+                <option value="absent">Absent</option>
+                <option value="paid_leave">Paid Leave (PL)</option>
+                <option value="half_day">Half Day</option>
+                <option value="permission">Permission</option>
+                <option value="late">Late</option>
+              </select>
+            </div>
+
+            <button onClick={() => setShowManualModal(true)} style={styles.primaryButton}>
+              <FaPlusCircle style={{ marginRight: "6px" }} /> Add / Override Entry
+            </button>
+          </div>
+
+          {/* Table */}
+          <div style={{ overflowX: "auto" }}>
+            <table style={styles.table}>
+              <thead>
+                <tr style={styles.tableHeaderRow}>
+                  <th style={styles.th}>Date</th>
+                  <th style={styles.th}>Emp ID</th>
+                  <th style={styles.th}>Employee Name</th>
+                  <th style={styles.th}>Check-In</th>
+                  <th style={styles.th}>Break 1</th>
+                  <th style={styles.th}>Break 2</th>
+                  <th style={styles.th}>Total Break</th>
+                  <th style={styles.th}>Excess Break</th>
+                  <th style={styles.th}>Check-Out</th>
+                  <th style={styles.th}>Net Hours</th>
+                  <th style={styles.th}>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan="11" style={{ textAlign: "center", padding: "30px", color: "#94a3b8" }}>
+                      Loading attendance history...
+                    </td>
+                  </tr>
+                ) : attendanceRecords.length === 0 ? (
+                  <tr>
+                    <td colSpan="11" style={{ textAlign: "center", padding: "30px", color: "#94a3b8" }}>
+                      No attendance records found matching filters.
+                    </td>
+                  </tr>
+                ) : (
+                  attendanceRecords.map((r) => (
+                    <tr key={r.id} style={styles.tableRow}>
+                      <td style={styles.td}><strong>{r.date}</strong></td>
+                      <td style={styles.td}>{r.employee_code || r.employee_id}</td>
+                      <td style={styles.td}><strong style={{ color: "#f8fafc" }}>{r.employee_name}</strong></td>
+                      <td style={styles.td}>{r.check_in_time ? new Date(r.check_in_time).toLocaleTimeString() : "-"}</td>
+                      <td style={styles.td}>
+                        {r.break_1_start ? (
+                          <span style={{ fontSize: "11px", color: "#22d3ee" }}>
+                            {new Date(r.break_1_start).toLocaleTimeString()}
+                            {r.break_1_end ? ` - ${new Date(r.break_1_end).toLocaleTimeString()}` : ""}
+                          </span>
+                        ) : "-"}
+                      </td>
+                      <td style={styles.td}>
+                        {r.break_2_start ? (
+                          <span style={{ fontSize: "11px", color: "#c084fc" }}>
+                            {new Date(r.break_2_start).toLocaleTimeString()}
+                            {r.break_2_end ? ` - ${new Date(r.break_2_end).toLocaleTimeString()}` : ""}
+                          </span>
+                        ) : "-"}
+                      </td>
+                      <td style={styles.td}>{r.total_break_time ? `${r.total_break_time} mins` : "-"}</td>
+                      <td style={styles.td}>
+                        {r.excess_break_time > 0 ? (
+                          <strong style={{ color: "#ef4444" }}>{r.excess_break_time} mins</strong>
+                        ) : "-"}
+                      </td>
+                      <td style={styles.td}>{r.check_out_time ? new Date(r.check_out_time).toLocaleTimeString() : "-"}</td>
+                      <td style={styles.td}><strong>{r.total_hours ? `${r.total_hours} hrs` : "-"}</strong></td>
+                      <td style={styles.td}>
+                        <span style={getStatusBadgeStyle(r.status)}>
+                          {r.status?.toUpperCase()}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 4: REPORTS & EXPORTS ================= */}
+      {activeTab === "reports" && (
+        <div style={styles.contentCard}>
+          <div style={{ display: "flex", gap: "15px", marginBottom: "25px", flexWrap: "wrap", alignItems: "center" }}>
+            <div>
+              <label style={styles.filterLabel}>Report Type</label>
+              <select
+                value={reportType}
+                onChange={(e) => setReportType(e.target.value)}
+                style={styles.filterSelectSmall}
+              >
+                <option value="daily">Daily Attendance Report</option>
+                <option value="monthly">Monthly Attendance Summary</option>
+                <option value="employee">Employee-wise Attendance Report</option>
+              </select>
+            </div>
+
+            <button onClick={handleExportExcel} style={styles.excelButton}>
+              <FaFileExcel style={{ marginRight: "6px" }} /> Export Excel (.xlsx)
+            </button>
+            <button onClick={() => window.print()} style={styles.pdfButton}>
+              <FaPrint style={{ marginRight: "6px" }} /> Print Report / Save PDF
+            </button>
+          </div>
+
+          <div style={{ backgroundColor: "#0f172a", padding: "20px", borderRadius: "12px", border: "1px solid #334155" }}>
+            <h3 style={{ fontSize: "18px", color: "#f8fafc", marginBottom: "15px" }}>
+              {reportType === "daily" && "Daily Attendance Report"}
+              {reportType === "monthly" && `Monthly Attendance Summary (${selectedYear}-${selectedMonth})`}
+              {reportType === "employee" && "Employee-wise Attendance Report"}
+            </h3>
+
+            <table style={styles.table}>
+              <thead>
+                <tr style={styles.tableHeaderRow}>
+                  <th style={styles.th}>Date</th>
+                  <th style={styles.th}>Emp ID</th>
+                  <th style={styles.th}>Name</th>
+                  <th style={styles.th}>Check-In</th>
+                  <th style={styles.th}>Check-Out</th>
+                  <th style={styles.th}>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {attendanceRecords.map((r) => (
+                  <tr key={r.id} style={styles.tableRow}>
+                    <td style={styles.td}>{r.date}</td>
+                    <td style={styles.td}>{r.employee_code}</td>
+                    <td style={styles.td}>{r.employee_name}</td>
+                    <td style={styles.td}>{r.check_in_time ? new Date(r.check_in_time).toLocaleTimeString() : "-"}</td>
+                    <td style={styles.td}>{r.check_out_time ? new Date(r.check_out_time).toLocaleTimeString() : "-"}</td>
+                    <td style={styles.td}><span style={getStatusBadgeStyle(r.status)}>{r.status?.toUpperCase()}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Manual Entry Modal */}
+      {showManualModal && (
+        <div style={styles.modalOverlay} onClick={() => setShowManualModal(false)}>
+          <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+            <div style={styles.modalHeader}>
+              <h3 style={{ color: "#fff", margin: 0 }}>Add / Override Attendance Entry</h3>
+              <button onClick={() => setShowManualModal(false)} style={styles.modalClose}>×</button>
+            </div>
+            <form onSubmit={handleManualSubmit} style={{ padding: "20px" }}>
+              <div style={{ marginBottom: "15px" }}>
+                <label style={styles.filterLabel}>Select Employee</label>
                 <select
-                  value={targetStatus}
-                  onChange={(e) => setTargetStatus(e.target.value)}
+                  value={manualForm.employee_id}
+                  onChange={(e) => setManualForm({ ...manualForm, employee_id: e.target.value })}
+                  style={styles.filterSelect}
                   required
-                  style={{ ...styles.selectInput, width: "100%" }}
                 >
-                  <option value="on_leave">🌴 On Leave</option>
-                  <option value="present">✓ Present</option>
-                  <option value="late">⚠ Late</option>
-                  <option value="absent">✗ Absent</option>
+                  <option value="">Choose Employee...</option>
+                  {employees.map(emp => (
+                    <option key={emp.id} value={emp.id}>{emp.full_name} ({emp.employee_id})</option>
+                  ))}
                 </select>
               </div>
 
-              <div style={{ marginBottom: "24px" }}>
-                <label style={{ display: "block", fontSize: "13px", color: "#a0a5c0", marginBottom: "6px" }}>
-                  Reason / Notes (Optional)
-                </label>
-                <textarea
-                  rows="3"
-                  placeholder="e.g. Sick Leave, Annual Leave, Casual Leave..."
-                  value={leaveReason}
-                  onChange={(e) => setLeaveReason(e.target.value)}
-                  style={{
-                    ...styles.searchInput,
-                    width: "100%",
-                    resize: "vertical",
-                    fontFamily: "inherit",
-                  }}
+              <div style={{ marginBottom: "15px" }}>
+                <label style={styles.filterLabel}>Date</label>
+                <input
+                  type="date"
+                  value={manualForm.date}
+                  onChange={(e) => setManualForm({ ...manualForm, date: e.target.value })}
+                  style={styles.filterSelect}
+                  required
                 />
               </div>
 
-              <div style={{ display: "flex", gap: "12px", justifyContent: "flex-end" }}>
-                <button
-                  type="button"
-                  onClick={() => setLeaveModalOpen(false)}
-                  style={{
-                    padding: "10px 20px",
-                    borderRadius: "8px",
-                    background: "#0a0e27",
-                    color: "#a0a5c0",
-                    border: "1px solid #2a2f4a",
-                    fontWeight: "600",
-                    cursor: "pointer",
-                  }}
+              <div style={{ marginBottom: "15px" }}>
+                <label style={styles.filterLabel}>Attendance Status</label>
+                <select
+                  value={manualForm.status}
+                  onChange={(e) => setManualForm({ ...manualForm, status: e.target.value })}
+                  style={styles.filterSelect}
                 >
+                  <option value="present">Present</option>
+                  <option value="absent">Absent</option>
+                  <option value="paid_leave">Paid Leave (PL)</option>
+                  <option value="half_day">Half Day</option>
+                  <option value="permission">Permission</option>
+                  <option value="late">Late Entry</option>
+                </select>
+              </div>
+
+              <div style={{ marginBottom: "15px" }}>
+                <label style={styles.filterLabel}>Overtime Hours</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={manualForm.overtime}
+                  onChange={(e) => setManualForm({ ...manualForm, overtime: Number(e.target.value) })}
+                  style={styles.filterSelect}
+                />
+              </div>
+
+              <div style={{ marginBottom: "20px" }}>
+                <label style={styles.filterLabel}>Notes / Reason</label>
+                <textarea
+                  value={manualForm.notes}
+                  onChange={(e) => setManualForm({ ...manualForm, notes: e.target.value })}
+                  style={{ ...styles.filterSelect, height: "60px" }}
+                  placeholder="Optional details..."
+                />
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+                <button type="button" onClick={() => setShowManualModal(false)} style={styles.secondaryButton}>
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  style={{
-                    padding: "10px 20px",
-                    borderRadius: "8px",
-                    background: "#8b5cf6",
-                    color: "#ffffff",
-                    border: "none",
-                    fontWeight: "600",
-                    cursor: "pointer",
-                  }}
-                >
-                  {loading ? "Saving..." : "Save Status"}
+                <button type="submit" style={styles.primaryButton}>
+                  Save Attendance
                 </button>
               </div>
             </form>
@@ -1386,19 +1088,641 @@ const Attendance = () => {
         </div>
       )}
 
-      {/* Toast Notification */}
-      {toast && (
-        <div
-          style={{
-            ...styles.toast,
-            ...(toast.isError ? styles.toastError : styles.toastSuccess),
-          }}
-        >
-          {toast.msg}
+      {/* Real-time Scan Result Popup Modal */}
+      {popupResult && (
+        <div style={styles.modalOverlay} onClick={closePopupAndResetScanner}>
+          <div 
+            style={{
+              ...styles.modalContent,
+              maxWidth: "500px",
+              border: `3px solid ${
+                popupResult.scan_action === "check_out" ? "#3b82f6" :
+                popupResult.scan_action?.startsWith("break") ? "#06b6d4" :
+                popupResult.scan_action === "already_completed" ? "#eab308" :
+                popupResult.success ? "#10b981" : "#ef4444"
+              }`,
+              boxShadow: `0 20px 50px ${
+                popupResult.scan_action === "check_out" ? "rgba(59, 130, 246, 0.4)" :
+                popupResult.scan_action?.startsWith("break") ? "rgba(6, 182, 212, 0.4)" :
+                popupResult.scan_action === "already_completed" ? "rgba(234, 179, 8, 0.4)" :
+                popupResult.success ? "rgba(16, 185, 129, 0.4)" : "rgba(239, 68, 68, 0.4)"
+              }`
+            }} 
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div style={{
+              backgroundColor: popupResult.scan_action === "check_out" ? "#1e3a8a" :
+                popupResult.scan_action?.startsWith("break") ? "#164e63" :
+                popupResult.scan_action === "already_completed" ? "#713f12" :
+                popupResult.success ? "#064e3b" : "#7f1d1d",
+              padding: "24px 24px 18px 24px",
+              textAlign: "center",
+              borderBottom: "1px solid rgba(255,255,255,0.1)"
+            }}>
+              <div style={{
+                width: "64px",
+                height: "64px",
+                borderRadius: "50%",
+                backgroundColor: "rgba(255,255,255,0.15)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                margin: "0 auto 12px auto"
+              }}>
+                {popupResult.success ? (
+                  <FaCheckCircle style={{ fontSize: "40px", color: popupResult.scan_action === "already_completed" ? "#fde047" : "#34d399" }} />
+                ) : (
+                  <FaTimesCircle style={{ fontSize: "40px", color: "#f87171" }} />
+                )}
+              </div>
+              <h2 style={{ color: "#fff", margin: 0, fontSize: "24px", fontWeight: "bold" }}>
+                {popupResult.scan_action === "check_in" && "✓ Check-In Successful"}
+                {popupResult.scan_action === "break_1_start" && "☕ Break 1 Started"}
+                {popupResult.scan_action === "break_1_end" && "✅ Break 1 Completed"}
+                {popupResult.scan_action === "break_2_start" && "☕ Break 2 Started"}
+                {popupResult.scan_action === "break_2_end" && "✅ Break 2 Completed"}
+                {popupResult.scan_action === "check_out" && "👋 Check-Out Successful"}
+                {popupResult.scan_action === "already_completed" && "⚠️ Attendance Completed Today"}
+                {!popupResult.success && "❌ Scan Error"}
+              </h2>
+              <p style={{ color: "rgba(255,255,255,0.85)", fontSize: "14px", marginTop: "6px", marginBottom: 0 }}>
+                {popupResult.message}
+              </p>
+            </div>
+
+            {/* Modal Details Body */}
+            {popupResult.employee && (
+              <div style={{ padding: "20px 24px" }}>
+                <div style={{
+                  backgroundColor: "#0f172a",
+                  borderRadius: "14px",
+                  padding: "18px 20px",
+                  border: "1px solid #334155",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px"
+                }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #1e293b", paddingBottom: "10px" }}>
+                    <span style={{ color: "#94a3b8", fontSize: "13px" }}>Employee Name</span>
+                    <strong style={{ color: "#38bdf8", fontSize: "16px" }}>{popupResult.employee.full_name}</strong>
+                  </div>
+
+                  <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #1e293b", paddingBottom: "10px" }}>
+                    <span style={{ color: "#94a3b8", fontSize: "13px" }}>Employee ID</span>
+                    <strong style={{ color: "#f8fafc", fontSize: "14px" }}>{popupResult.employee.employee_id}</strong>
+                  </div>
+
+                  {/* Check-In Time */}
+                  {popupResult.data?.check_in_time && (
+                    <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #1e293b", paddingBottom: "10px" }}>
+                      <span style={{ color: "#94a3b8", fontSize: "13px" }}>Entry Time (Check-In)</span>
+                      <strong style={{ color: "#34d399", fontSize: "15px" }}>
+                        {popupResult.data?.b1_start_time || popupResult.data?.entry_time || new Date(popupResult.data.check_in_time).toLocaleTimeString()}
+                      </strong>
+                    </div>
+                  )}
+
+                  {/* Break 1 Timings */}
+                  {popupResult.data?.break_1_start && (
+                    <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #1e293b", paddingBottom: "10px" }}>
+                      <span style={{ color: "#94a3b8", fontSize: "13px" }}>Break 1 Time</span>
+                      <strong style={{ color: "#22d3ee", fontSize: "14px" }}>
+                        {new Date(popupResult.data.break_1_start).toLocaleTimeString()}
+                        {popupResult.data?.break_1_end ? ` - ${new Date(popupResult.data.break_1_end).toLocaleTimeString()}` : " (Active)"}
+                      </strong>
+                    </div>
+                  )}
+
+                  {/* Break 2 Timings */}
+                  {popupResult.data?.break_2_start && (
+                    <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #1e293b", paddingBottom: "10px" }}>
+                      <span style={{ color: "#94a3b8", fontSize: "13px" }}>Break 2 Time</span>
+                      <strong style={{ color: "#c084fc", fontSize: "14px" }}>
+                        {new Date(popupResult.data.break_2_start).toLocaleTimeString()}
+                        {popupResult.data?.break_2_end ? ` - ${new Date(popupResult.data.break_2_end).toLocaleTimeString()}` : " (Active)"}
+                      </strong>
+                    </div>
+                  )}
+
+                  {/* Total & Excess Break Metrics */}
+                  {popupResult.data?.total_break_time > 0 && (
+                    <div style={{ display: "flex", justifyContent: "space-between", backgroundColor: "#1e293b", padding: "10px 14px", borderRadius: "8px" }}>
+                      <span style={{ color: "#94a3b8", fontSize: "13px" }}>Total Break Time</span>
+                      <strong style={{ color: "#facc15", fontSize: "15px" }}>{popupResult.data.total_break_time} Mins</strong>
+                    </div>
+                  )}
+
+                  {popupResult.data?.excess_break_time > 0 && (
+                    <div style={{ display: "flex", justifyContent: "space-between", backgroundColor: "#311b1b", padding: "10px 14px", borderRadius: "8px", border: "1px solid #7f1d1d" }}>
+                      <span style={{ color: "#f87171", fontSize: "13px", fontWeight: "bold" }}>⚠️ Excess Break Time</span>
+                      <strong style={{ color: "#ef4444", fontSize: "15px" }}>{popupResult.data.excess_break_time} Mins</strong>
+                    </div>
+                  )}
+
+                  {/* Check-Out Details */}
+                  {popupResult.scan_action === "check_out" && (
+                    <>
+                      <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #1e293b", paddingBottom: "10px" }}>
+                        <span style={{ color: "#94a3b8", fontSize: "13px" }}>Exit Time (Check-Out)</span>
+                        <strong style={{ color: "#60a5fa", fontSize: "15px" }}>
+                          {popupResult.data?.exit_time || new Date(popupResult.data.check_out_time).toLocaleTimeString()}
+                        </strong>
+                      </div>
+
+                      {popupResult.data?.total_hours > 0 && (
+                        <div style={{ display: "flex", justifyContent: "space-between", backgroundColor: "#1e293b", padding: "12px 16px", borderRadius: "10px", border: "1px solid #38bdf8" }}>
+                          <span style={{ color: "#38bdf8", fontSize: "14px", fontWeight: "bold" }}>Net Working Hours</span>
+                          <strong style={{ color: "#38bdf8", fontSize: "18px" }}>{popupResult.data.total_hours} Hours</strong>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Modal Footer / Auto Reset Indicator */}
+            <div style={{
+              backgroundColor: "#0f172a",
+              padding: "16px 24px",
+              display: "flex",
+              justify: "space-between",
+              alignItems: "center",
+              borderTop: "1px solid #334155"
+            }}>
+              <div style={{ fontSize: "12px", color: "#94a3b8", display: "flex", alignItems: "center", gap: "6px" }}>
+                <FaSyncAlt style={{ animation: "spin 2s linear infinite" }} />
+                Auto-resetting scanner in <strong style={{ color: "#38bdf8" }}>{autoResetCountdown}s</strong>...
+              </div>
+
+              <button
+                type="button"
+                onClick={closePopupAndResetScanner}
+                style={{
+                  backgroundColor: "#38bdf8",
+                  color: "#0f172a",
+                  border: "none",
+                  padding: "10px 20px",
+                  borderRadius: "10px",
+                  fontWeight: "bold",
+                  fontSize: "14px",
+                  cursor: "pointer"
+                }}
+              >
+                Scan Next Card
+              </button>
+            </div>
+          </div>
         </div>
       )}
-    </>
+
+      {/* Printable Employee ID Card Generator Modal */}
+      {showIdCardModal && (
+        <div style={styles.modalOverlay} onClick={() => setShowIdCardModal(false)}>
+          <div style={{ ...styles.modalContent, maxWidth: "560px", padding: "0" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ backgroundColor: "#0f172a", padding: "18px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #334155" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <FaIdCard style={{ color: "#38bdf8", fontSize: "22px" }} />
+                <h3 style={{ color: "#fff", margin: 0, fontSize: "18px" }}>Employee ID Card Generator</h3>
+              </div>
+              <button onClick={() => setShowIdCardModal(false)} style={styles.modalClose}>×</button>
+            </div>
+
+            <div style={{ padding: "20px" }}>
+              <div style={{ marginBottom: "20px" }}>
+                <label style={styles.filterLabel}>Select Employee</label>
+                <select
+                  value={idCardEmployeeId}
+                  onChange={(e) => setIdCardEmployeeId(e.target.value)}
+                  style={styles.filterSelect}
+                >
+                  {employees.map(emp => (
+                    <option key={emp.id} value={emp.id}>{emp.full_name} ({emp.employee_id})</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* ID Card Visual Badge */}
+              {currentCardEmp && (
+                <div id="printable-id-card" style={{
+                  width: "340px",
+                  height: "225px",
+                  margin: "0 auto 20px auto",
+                  borderRadius: "14px",
+                  background: "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)",
+                  border: "2px solid #38bdf8",
+                  padding: "16px",
+                  boxShadow: "0 15px 30px rgba(0,0,0,0.6)",
+                  position: "relative",
+                  color: "#fff",
+                  fontFamily: "system-ui, sans-serif",
+                  boxSizing: "border-box",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between"
+                }}>
+                  {/* Company Header */}
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #334155", paddingBottom: "8px" }}>
+                    <div>
+                      <div style={{ fontSize: "14px", fontWeight: "bold", color: "#38bdf8", letterSpacing: "1px" }}>AVVA INVENTORY</div>
+                      <div style={{ fontSize: "9px", color: "#94a3b8" }}>OFFICIAL EMPLOYEE ID CARD</div>
+                    </div>
+                    <div style={{ backgroundColor: "#0284c7", color: "#fff", fontSize: "9px", fontWeight: "bold", padding: "2px 6px", borderRadius: "4px" }}>
+                      STAFF
+                    </div>
+                  </div>
+
+                  {/* Profile & Info Grid */}
+                  <div style={{ display: "flex", gap: "12px", alignItems: "center", margin: "8px 0" }}>
+                    <div style={{ width: "60px", height: "60px", borderRadius: "50%", backgroundColor: "#334155", border: "2px solid #38bdf8", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 }}>
+                      {currentCardEmp.avatar ? (
+                        <img src={currentCardEmp.avatar} alt="Employee" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      ) : (
+                        <FaUserTie style={{ fontSize: "32px", color: "#94a3b8" }} />
+                      )}
+                    </div>
+
+                    <div style={{ fontSize: "11px", flex: 1 }}>
+                      <div style={{ fontSize: "14px", fontWeight: "bold", color: "#f8fafc", marginBottom: "2px" }}>{currentCardEmp.full_name}</div>
+                      <div style={{ color: "#38bdf8", fontWeight: "bold", marginBottom: "2px" }}>ID: {currentCardEmp.employee_id}</div>
+                      <div style={{ color: "#cbd5e1" }}>Dept: {currentCardEmp.department || "General"}</div>
+                    </div>
+
+                    {/* High Definition QR Code */}
+                    <div style={{ backgroundColor: "#ffffff", padding: "4px", borderRadius: "6px", flexShrink: 0 }}>
+                      <img 
+                        src={`https://api.qrserver.com/v1/create-qr-code/?size=55x55&data=${encodeURIComponent(currentCardEmp.employee_id || currentCardEmp.id)}`}
+                        alt="QR Code" 
+                        style={{ width: "50px", height: "50px", display: "block" }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Barcode Footer */}
+                  <div style={{ backgroundColor: "#ffffff", padding: "5px 8px", borderRadius: "6px", textAlign: "center" }}>
+                    <img 
+                      src={`https://bwipjs-api.metafloor.com/?bcid=code128&text=${encodeURIComponent(currentCardEmp.employee_id || currentCardEmp.id)}&scale=2&height=10&alttext=0`}
+                      alt="Barcode" 
+                      style={{ height: "22px", maxWidth: "100%", display: "block", margin: "0 auto" }}
+                      onError={(e) => {
+                        e.target.style.display = "none";
+                      }}
+                    />
+                    <div style={{ fontSize: "9px", color: "#000", fontWeight: "bold", letterSpacing: "2px", marginTop: "1px" }}>
+                      *{currentCardEmp.employee_id || currentCardEmp.id}*
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "15px" }}>
+                <button type="button" onClick={() => setShowIdCardModal(false)} style={styles.secondaryButton}>
+                  Close
+                </button>
+                <button 
+                  type="button" 
+                  onClick={() => {
+                    const printContent = document.getElementById("printable-id-card").outerHTML;
+                    const win = window.open("", "_blank");
+                    win.document.write(`
+                      <html>
+                        <head>
+                          <title>Employee ID Card - ${currentCardEmp?.full_name}</title>
+                          <style>
+                            body { display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; background: #fff; }
+                            @media print { body { background: none; } }
+                          </style>
+                        </head>
+                        <body>
+                          ${printContent}
+                          <script>window.onload = function() { window.print(); window.close(); }</script>
+                        </body>
+                      </html>
+                    `);
+                    win.document.close();
+                  }} 
+                  style={styles.primaryButton}
+                >
+                  <FaPrint style={{ marginRight: "6px" }} /> Print ID Card
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
+}
+
+// Helpers
+const getStatusBadgeStyle = (status) => {
+  const base = { padding: "4px 10px", borderRadius: "6px", fontSize: "11px", fontWeight: "bold", display: "inline-block" };
+  switch (status) {
+    case "present": return { ...base, backgroundColor: "#064e3b", color: "#34d399" };
+    case "absent": return { ...base, backgroundColor: "#7f1d1d", color: "#f87171" };
+    case "paid_leave": case "pl": return { ...base, backgroundColor: "#4c1d95", color: "#c084fc" };
+    case "half_day": return { ...base, backgroundColor: "#78350f", color: "#fbbf24" };
+    case "permission": return { ...base, backgroundColor: "#164e63", color: "#22d3ee" };
+    case "late": return { ...base, backgroundColor: "#831843", color: "#f472b6" };
+    default: return { ...base, backgroundColor: "#334155", color: "#94a3b8" };
+  }
 };
 
-export default Attendance;
+const styles = {
+  container: {
+    padding: "20px",
+    backgroundColor: "#0f172a",
+    minHeight: "100vh",
+    fontFamily: "system-ui, -apple-system, sans-serif"
+  },
+  headerCard: {
+    backgroundColor: "#1e293b",
+    padding: "24px",
+    borderRadius: "16px",
+    marginBottom: "20px",
+    border: "1px solid #334155",
+    boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.3)"
+  },
+  pageTitle: {
+    fontSize: "26px",
+    fontWeight: "bold",
+    color: "#f8fafc",
+    margin: 0
+  },
+  pageSubtitle: {
+    fontSize: "14px",
+    color: "#94a3b8",
+    marginTop: "4px",
+    margin: 0
+  },
+  idCardButton: {
+    backgroundColor: "#8b5cf6",
+    color: "#fff",
+    border: "none",
+    padding: "10px 16px",
+    borderRadius: "10px",
+    fontWeight: "600",
+    cursor: "pointer",
+    display: "flex",
+    alignItems: "center"
+  },
+  excelButton: {
+    backgroundColor: "#16a34a",
+    color: "#fff",
+    border: "none",
+    padding: "10px 16px",
+    borderRadius: "10px",
+    fontWeight: "600",
+    cursor: "pointer",
+    display: "flex",
+    alignItems: "center"
+  },
+  pdfButton: {
+    backgroundColor: "#2563eb",
+    color: "#fff",
+    border: "none",
+    padding: "10px 16px",
+    borderRadius: "10px",
+    fontWeight: "600",
+    cursor: "pointer",
+    display: "flex",
+    alignItems: "center"
+  },
+  tabsContainer: {
+    display: "flex",
+    gap: "10px",
+    marginTop: "20px",
+    borderTop: "1px solid #334155",
+    paddingTop: "15px",
+    flexWrap: "wrap"
+  },
+  tab: {
+    backgroundColor: "transparent",
+    color: "#94a3b8",
+    border: "none",
+    padding: "10px 18px",
+    borderRadius: "8px",
+    fontWeight: "600",
+    cursor: "pointer",
+    fontSize: "14px",
+    display: "flex",
+    alignItems: "center"
+  },
+  activeTab: {
+    backgroundColor: "#0284c7",
+    color: "#ffffff",
+    border: "none",
+    padding: "10px 18px",
+    borderRadius: "8px",
+    fontWeight: "bold",
+    cursor: "pointer",
+    fontSize: "14px",
+    display: "flex",
+    alignItems: "center"
+  },
+  contentCard: {
+    backgroundColor: "#1e293b",
+    padding: "24px",
+    borderRadius: "16px",
+    border: "1px solid #334155",
+    marginBottom: "20px"
+  },
+  scannerIconBox: {
+    width: "90px",
+    height: "90px",
+    borderRadius: "50%",
+    backgroundColor: "#0f172a",
+    border: "2px solid #38bdf8",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    margin: "0 auto 20px auto",
+    boxShadow: "0 0 20px rgba(56, 189, 248, 0.2)"
+  },
+  scannerInput: {
+    flex: 1,
+    backgroundColor: "#0f172a",
+    border: "2px solid #38bdf8",
+    borderRadius: "12px",
+    padding: "14px 18px",
+    color: "#f8fafc",
+    fontSize: "16px",
+    outline: "none"
+  },
+  scanButton: {
+    backgroundColor: "#38bdf8",
+    color: "#0f172a",
+    border: "none",
+    padding: "14px 28px",
+    borderRadius: "12px",
+    fontWeight: "bold",
+    fontSize: "16px",
+    cursor: "pointer"
+  },
+  filterCard: {
+    backgroundColor: "#1e293b",
+    padding: "20px",
+    borderRadius: "16px",
+    marginBottom: "20px",
+    border: "1px solid #334155"
+  },
+  filterGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+    gap: "15px"
+  },
+  filterLabel: {
+    display: "block",
+    color: "#94a3b8",
+    fontSize: "12px",
+    fontWeight: "600",
+    marginBottom: "6px",
+    textTransform: "uppercase"
+  },
+  filterSelect: {
+    width: "100%",
+    backgroundColor: "#0f172a",
+    color: "#f8fafc",
+    border: "1px solid #334155",
+    borderRadius: "8px",
+    padding: "10px 12px",
+    fontSize: "14px",
+    outline: "none"
+  },
+  filterSelectSmall: {
+    backgroundColor: "#0f172a",
+    color: "#f8fafc",
+    border: "1px solid #334155",
+    borderRadius: "8px",
+    padding: "8px 12px",
+    fontSize: "13px",
+    outline: "none"
+  },
+  searchInput: {
+    backgroundColor: "#0f172a",
+    color: "#f8fafc",
+    border: "1px solid #334155",
+    borderRadius: "8px",
+    padding: "8px 14px",
+    fontSize: "13px",
+    outline: "none",
+    width: "220px"
+  },
+  statsGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+    gap: "15px",
+    marginBottom: "20px"
+  },
+  statCard: {
+    backgroundColor: "#1e293b",
+    padding: "20px",
+    borderRadius: "14px",
+    border: "1px solid #334155"
+  },
+  statTitle: {
+    color: "#94a3b8",
+    fontSize: "13px",
+    fontWeight: "600",
+    textTransform: "uppercase"
+  },
+  statValue: {
+    fontSize: "24px",
+    fontWeight: "bold",
+    margin: "8px 0 4px 0",
+    color: "#f8fafc"
+  },
+  statDesc: {
+    color: "#64748b",
+    fontSize: "12px"
+  },
+  primaryButton: {
+    padding: "9px 18px",
+    borderRadius: "8px",
+    backgroundColor: "#38bdf8",
+    color: "#0f172a",
+    border: "none",
+    fontWeight: "bold",
+    cursor: "pointer",
+    fontSize: "13px"
+  },
+  secondaryButton: {
+    padding: "9px 18px",
+    borderRadius: "8px",
+    backgroundColor: "#334155",
+    color: "#f8fafc",
+    border: "none",
+    fontWeight: "bold",
+    cursor: "pointer",
+    fontSize: "13px"
+  },
+  table: {
+    width: "100%",
+    borderCollapse: "collapse"
+  },
+  tableHeaderRow: {
+    backgroundColor: "#0f172a",
+    borderBottom: "2px solid #334155"
+  },
+  th: {
+    padding: "12px 14px",
+    textAlign: "left",
+    fontSize: "12px",
+    fontWeight: "bold",
+    color: "#94a3b8",
+    textTransform: "uppercase"
+  },
+  tableRow: {
+    borderBottom: "1px solid #334155"
+  },
+  td: {
+    padding: "12px 14px",
+    fontSize: "13px",
+    color: "#cbd5e1"
+  },
+  toast: {
+    position: "fixed",
+    bottom: "20px",
+    right: "20px",
+    padding: "14px 24px",
+    borderRadius: "10px",
+    color: "#fff",
+    fontWeight: "bold",
+    boxShadow: "0 4px 15px rgba(0,0,0,0.4)",
+    zIndex: 1100
+  },
+  modalOverlay: {
+    position: "fixed",
+    top: 0, left: 0, right: 0, bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.8)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 1000
+  },
+  modalContent: {
+    backgroundColor: "#1e293b",
+    borderRadius: "16px",
+    width: "90%",
+    maxWidth: "500px",
+    overflow: "hidden",
+    boxShadow: "0 10px 30px rgba(0,0,0,0.5)",
+    border: "1px solid #334155"
+  },
+  modalHeader: {
+    padding: "18px 24px",
+    backgroundColor: "#0f172a",
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    borderBottom: "1px solid #334155"
+  },
+  modalClose: {
+    background: "none",
+    border: "none",
+    color: "#94a3b8",
+    fontSize: "24px",
+    cursor: "pointer"
+  }
+};

@@ -25,7 +25,7 @@ import {
   Users
 } from 'lucide-react';
 
-const API_BASE_URL = 'http://localhost:5000/api';
+import { BASE_URL, API_BASE_URL } from '../utils/api';
 
 const CustomerDetailsPage = () => {
   const navigate = useNavigate();
@@ -78,27 +78,13 @@ const CustomerDetailsPage = () => {
       setLoading(true);
       setError(null);
       
-      // Fetch all bills with pagination to get all customers
-      let allBills = [];
-      let page = 1;
-      let hasMore = true;
+      const response = await fetch(`${API_BASE_URL}/billing/bills?page=1&per_page=500`);
+      if (!response.ok) throw new Error('Failed to fetch bills');
       
-      while (hasMore) {
-        const response = await fetch(`${API_BASE_URL}/billing/bills?page=${page}&per_page=100`);
-        
-        if (!response.ok) {
-          throw new Error('Failed to fetch bills');
-        }
-        
-        const data = await response.json();
-        const fetchedBills = data.bills || [];
-        allBills = [...allBills, ...fetchedBills];
-        
-        hasMore = page < (data.pages || 1);
-        page++;
-      }
+      const data = await response.json();
+      const allBills = data.bills || [];
       
-      // Extract unique customers by phone number or name combination
+      // Extract unique customers by phone number
       const customerMap = new Map();
       
       allBills.forEach(bill => {
@@ -124,7 +110,6 @@ const CustomerDetailsPage = () => {
           const existing = customerMap.get(customerKey);
           existing.totalSpent += (bill.summary?.total || bill.total || 0);
           existing.billCount += 1;
-          
           if (bill.createdAt && new Date(bill.createdAt) > new Date(existing.lastBillDate)) {
             existing.lastBillDate = bill.createdAt;
           }
@@ -196,31 +181,20 @@ const CustomerDetailsPage = () => {
     setLoadingBills(true);
     
     try {
-      let allBills = [];
-      let page = 1;
-      let hasMore = true;
+      const response = await fetch(`${API_BASE_URL}/billing/bills?page=1&per_page=500`);
+      if (!response.ok) throw new Error('Failed to fetch bills');
       
-      while (hasMore) {
-        const response = await fetch(`${API_BASE_URL}/billing/bills?page=${page}&per_page=100`);
-        if (!response.ok) throw new Error('Failed to fetch bills');
-        
-        const data = await response.json();
-        const fetchedBills = data.bills || [];
-        
-        const customerBillsData = fetchedBills.filter(bill => {
-          const billPhone = bill.customer?.phone || bill.customerPhone;
-          const billName = bill.customer?.name || bill.customerName;
-          
-          return (billPhone && billPhone === customer.customerPhone) ||
-                 (billName && billName === customer.customerName);
-        });
-        
-        allBills = [...allBills, ...customerBillsData];
-        hasMore = page < (data.pages || 1);
-        page++;
-      }
+      const data = await response.json();
+      const fetchedBills = data.bills || [];
       
-      setCustomerBills(allBills);
+      const customerBillsData = fetchedBills.filter(bill => {
+        const billPhone = bill.customer?.phone || bill.customerPhone;
+        const billName = bill.customer?.name || bill.customerName;
+        return (billPhone && billPhone === customer.customerPhone) ||
+               (billName && billName === customer.customerName);
+      });
+      
+      setCustomerBills(customerBillsData);
     } catch (err) {
       console.error('Error fetching customer bills:', err);
       setError('Failed to fetch customer bills');
@@ -1032,7 +1006,11 @@ const CustomerDetailsPage = () => {
                     type="text"
                     placeholder="10-digit mobile"
                     value={customerFormData.customerPhone}
-                    onChange={(e) => setCustomerFormData({...customerFormData, customerPhone: e.target.value})}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 10);
+                      setCustomerFormData({...customerFormData, customerPhone: val});
+                    }}
+                    maxLength={10}
                     style={styles.input}
                   />
                 </div>

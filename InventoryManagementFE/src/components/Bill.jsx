@@ -1,7 +1,9 @@
 // Bill.jsx
 import React, { useState, useEffect, useRef } from 'react';
-import axios from 'axios';
+import api from '../utils/api';
 import { formatDate, formatTime, formatDateTime, parseDateTime } from '../utils/dateUtils';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 const Bill = () => {
   // State management
@@ -21,12 +23,12 @@ const Bill = () => {
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerGST, setCustomerGST] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
-  const [customerType, setCustomerType] = useState('retail'); // retail, wholesale, bulk, corporate, walk-in
-  const [customerDiscount, setCustomerDiscount] = useState(0);
+  const [customerType, setCustomerType] = useState('external'); // 'internal' or 'external'
+  const [customerDiscount, setCustomerDiscount] = useState(0); // Default discount for customer type
 
-  // Order Reference / Delivery Note (textile-specific, stored in vehicle columns)
-  const [orderReference, setOrderReference] = useState('');
-  const [deliveryNote, setDeliveryNote] = useState('');
+  // Vehicle information
+  const [vehicleName, setVehicleName] = useState('');
+  const [vehicleNumber, setVehicleNumber] = useState('');
 
   // Company information (from selected company)
   const [selectedCompany, setSelectedCompany] = useState(null);
@@ -76,7 +78,7 @@ const Bill = () => {
 
   // Shop details (will be overridden by selected company)
   const defaultShopDetails = {
-    name: 'RV Textiles',
+    name: 'Avva Inventory',
     address: 'No.20, Satya Sai Nagar',
     city: ' Madhavaram, Chennai, Tamil Nadu 600060',
     phone: '',
@@ -89,39 +91,7 @@ const Bill = () => {
   const billPaperRef = useRef(null);
   const downloadLinkRef = useRef(null);
 
-  // Create axios instance with credentials
-  const api = axios.create({
-    baseURL: 'http://localhost:5000/api',
-    withCredentials: true,
-    headers: {
-      'Content-Type': 'application/json'
-    }
-  });
 
-  // Add request interceptor for debugging
-  api.interceptors.request.use(request => {
-    console.log('Starting Request:', request.url);
-    return request;
-  });
-
-  // Add response interceptor for error handling
-  api.interceptors.response.use(
-    response => {
-      console.log('Response:', response.status);
-      return response;
-    },
-    error => {
-      console.log('Response Error:', error.response?.status, error.response?.data);
-      if (error.response?.status === 401) {
-        setIsAuthenticated(false);
-        setError('Session expired. Please login again.');
-        setTimeout(() => {
-          window.location.href = '/login';
-        }, 2000);
-      }
-      return Promise.reject(error);
-    }
-  );
 
   // Base styles (without dynamic values)
   // Base styles (without dynamic values)
@@ -914,7 +884,7 @@ const Bill = () => {
       random += randomChars.charAt(Math.floor(Math.random() * randomChars.length));
     }
 
-    setBillNumber(`RVT-${year}${month}${day}-${random}`);
+    setBillNumber(`BT-${year}${month}${day}-${random}`);
   };
 
   // Update date and time
@@ -942,8 +912,8 @@ const Bill = () => {
           if (draft.customerAddress !== undefined) setCustomerAddress(draft.customerAddress);
           if (draft.customerType !== undefined) setCustomerType(draft.customerType);
           if (draft.customerDiscount !== undefined) setCustomerDiscount(draft.customerDiscount);
-          if (draft.orderReference !== undefined) setOrderReference(draft.orderReference);
-          if (draft.deliveryNote !== undefined) setDeliveryNote(draft.deliveryNote);
+          if (draft.vehicleName !== undefined) setVehicleName(draft.vehicleName);
+          if (draft.vehicleNumber !== undefined) setVehicleNumber(draft.vehicleNumber);
           if (draft.discount !== undefined) setDiscount(draft.discount);
           if (draft.discountType !== undefined) setDiscountType(draft.discountType);
           if (draft.manualDiscount !== undefined) setManualDiscount(draft.manualDiscount);
@@ -979,7 +949,7 @@ const Bill = () => {
   useEffect(() => {
     if (!isDraftInitialized) return;
 
-    if (selectedProducts.length > 0 || customerPhone || orderReference || (customerName && customerName !== 'Walk-in Customer')) {
+    if (selectedProducts.length > 0 || customerPhone || vehicleNumber || (customerName && customerName !== 'Walk-in Customer')) {
       const draftData = {
         selectedProducts,
         customerName,
@@ -989,8 +959,8 @@ const Bill = () => {
         customerAddress,
         customerType,
         customerDiscount,
-        orderReference,
-        deliveryNote,
+        vehicleName,
+        vehicleNumber,
         discount,
         discountType,
         manualDiscount,
@@ -1014,8 +984,8 @@ const Bill = () => {
     }
   }, [
     isDraftInitialized, selectedProducts, customerName, customerPhone, customerEmail,
-    customerGST, customerAddress, customerType, customerDiscount, orderReference,
-    deliveryNote, discount, discountType, manualDiscount, tax, taxType,
+    customerGST, customerAddress, customerType, customerDiscount, vehicleName,
+    vehicleNumber, discount, discountType, manualDiscount, tax, taxType,
     paidAmount, paymentMethod, paymentStatus, cashReceived, cardNumber,
     cardHolderName, upiId, transactionId, bankName, chequeNumber, billNumber
   ]);
@@ -1045,16 +1015,12 @@ const Bill = () => {
     }
   }, [paidAmount, selectedProducts, discount, tax, discountType, taxType]);
 
-  // Set discount based on textile customer type (only if not manually set)
+  // Set discount based on customer type (only if not manually set)
   useEffect(() => {
     if (!manualDiscount) {
-      if (customerType === 'wholesale') {
-        setCustomerDiscount(10);
+      if (customerType === 'internal') {
+        setCustomerDiscount(10); // 10% discount for internal customers
         setDiscount(10);
-        setDiscountType('percentage');
-      } else if (customerType === 'bulk') {
-        setCustomerDiscount(15);
-        setDiscount(15);
         setDiscountType('percentage');
       } else {
         setCustomerDiscount(0);
@@ -1249,7 +1215,7 @@ const Bill = () => {
         setCustomerEmail(customer.email || '');
         setCustomerAddress(customer.address || '');
         setCustomerGST(customer.gst || '');
-        setCustomerType(customer.type || 'retail');
+        setCustomerType(customer.type || 'external');
         setSuccess('Customer found! Details auto-filled.');
         setTimeout(() => setSuccess(''), 3000);
       }
@@ -1294,7 +1260,7 @@ const Bill = () => {
     }
   };
 
-  // Get product by product code (SKU lookup)
+  // Get product by barcode
   const getProductByBarcode = async () => {
     if (!isAuthenticated) return;
     if (!barcode.trim()) return;
@@ -1303,15 +1269,13 @@ const Bill = () => {
     setError('');
 
     try {
-      const response = await api.get(`/billing/product/code/${encodeURIComponent(barcode.trim())}`);
+      const response = await api.get(`/billing/product/barcode/${barcode}`);
       addProductToBill(response.data);
       setBarcode('');
     } catch (err) {
-      console.error('SKU lookup error:', err);
+      console.error('Barcode error:', err);
       if (err.response?.status === 401) {
         setError('Session expired. Please login again.');
-      } else if (err.response?.status === 404) {
-        setError(`Product code "${barcode}" not found`);
       } else {
         setError(err.response?.data?.error || 'Product not found');
       }
@@ -1349,9 +1313,7 @@ const Bill = () => {
           {
             id: product.id,
             name: product.name,
-            productCode: product.productCode || '',
-            category: product.category || '',
-            unit: product.unit || '',
+            model: product.model || '',
             sellPrice: product.sellPrice,
             quantity: 1,
             total: product.sellPrice,
@@ -1520,11 +1482,8 @@ const Bill = () => {
   // Reset discount to customer default
   const resetDiscountToDefault = () => {
     setManualDiscount(false);
-    if (customerType === 'wholesale') {
+    if (customerType === 'internal') {
       setDiscount(10);
-      setDiscountType('percentage');
-    } else if (customerType === 'bulk') {
-      setDiscount(15);
       setDiscountType('percentage');
     } else {
       setDiscount(0);
@@ -1568,9 +1527,9 @@ const Bill = () => {
         customerEmail: customerEmail,
         customerGST: customerGST,
         customerAddress: customerAddress,
-        customerType: customerType,
-        orderReference: orderReference,
-        deliveryNote: deliveryNote,
+        customerType: customerType === 'internal' ? 'internal' : 'regular',
+        vehicleName: vehicleName,
+        vehicleNumber: vehicleNumber,
         companyId: selectedCompany?.id,
         discount: discount,
         discountType: discountType === 'percentage' ? 'percentage' : 'amount',
@@ -1745,10 +1704,15 @@ const Bill = () => {
               text-transform: uppercase;
             }
             
-            .wholesale-badge { background: #d1fae5; color: #065f46; }
-            .bulk-badge { background: #ede9fe; color: #4c1d95; }
-            .corporate-badge { background: #dbeafe; color: #1e40af; }
-            .retail-badge { background: #fef3c7; color: #92400e; }
+            .internal-badge {
+              background: #cce5ff;
+              color: #004085;
+            }
+            
+            .external-badge {
+              background: #fff3cd;
+              color: #856404;
+            }
             
             .vehicle-section {
               margin: 8px 0;
@@ -1877,7 +1841,7 @@ const Bill = () => {
         <body>
           <div id="billPaper">
             <div class="bill-header">
-              <img src="/rv-textiles-logo.jpeg" class="bill-logo" alt="RV Textiles Logo">
+              <img src="/avva-logo.jpeg" class="bill-logo" alt="Avva Inventory Logo">
               <h1>${shopDetails.name}</h1>
               <p>${shopDetails.address}</p>
               <p>${shopDetails.city}</p>
@@ -1903,19 +1867,8 @@ const Bill = () => {
             <div class="customer-section">
               <div class="customer-row">
                 <span class="customer-label">Customer Type:</span>
-                <span class="customer-type-badge ${
-                  customerType === 'wholesale' ? 'wholesale-badge' :
-                  customerType === 'bulk' ? 'bulk-badge' :
-                  customerType === 'corporate' ? 'corporate-badge' :
-                  'retail-badge'
-                }">
-                  ${
-                    customerType === 'wholesale' ? '🏭 WHOLESALE' :
-                    customerType === 'bulk' ? '📦 BULK' :
-                    customerType === 'corporate' ? '🏢 CORPORATE' :
-                    customerType === 'walk-in' ? '🚶 WALK-IN' :
-                    '🛍️ RETAIL'
-                  }
+                <span class="customer-type-badge ${customerType === 'internal' ? 'internal-badge' : 'external-badge'}">
+                  ${customerType === 'internal' ? '🏢 INTERNAL' : '👤 EXTERNAL'}
                 </span>
               </div>
               
@@ -1953,18 +1906,18 @@ const Bill = () => {
               ` : ''}
             </div>
             
-            ${(orderReference || deliveryNote) ? `
+            ${(vehicleName || vehicleNumber) ? `
             <div class="vehicle-section">
-              ${orderReference ? `
               <div class="vehicle-row">
-                <span class="customer-label">Order Ref:</span>
-                <span class="customer-value">${orderReference}</span>
-              </div>` : ''}
-              ${deliveryNote ? `
+                <span class="customer-label">Vehicle:</span>
+                <span class="customer-value">${vehicleName || ''}</span>
+              </div>
+              ${vehicleNumber ? `
               <div class="vehicle-row">
-                <span class="customer-label">Delivery Note:</span>
-                <span class="customer-value">${deliveryNote}</span>
-              </div>` : ''}
+                <span class="customer-label">Vehicle No:</span>
+                <span class="customer-value">${vehicleNumber}</span>
+              </div>
+              ` : ''}
             </div>
             ` : ''}
             
@@ -1972,7 +1925,7 @@ const Bill = () => {
             <div class="discount-section">
               <div class="discount-amount">
                 Discount Amount: -₹${discountAmount.toFixed(2)}
-                ${!manualDiscount && (customerType === 'wholesale' || customerType === 'bulk') ? ' (Trade discount)' : ''}
+                ${!manualDiscount && customerType === 'internal' ? ' (Staff discount)' : ''}
               </div>
             </div>
             ` : ''}
@@ -1980,9 +1933,9 @@ const Bill = () => {
             <div class="bill-items">
               <div class="bill-items-header">
                 <span>Item</span>
-                <span>Rate</span>
-                <span>Qty/Unit</span>
-                <span>Amount</span>
+                <span>Price</span>
+                <span>Qty</span>
+                <span>Total</span>
               </div>
               <div>
                 ${activeProducts.length === 0 ? `
@@ -1990,13 +1943,13 @@ const Bill = () => {
                     <span>--- No items in bill ---</span>
                   </div>
                 ` : activeProducts.map(product => `
-                   <div class="bill-item">
+                  <div class="bill-item">
                     <span class="bill-item-name">
                       ${product.name.length > 12 ? product.name.substring(0, 10) + '...' : product.name}
-                      ${product.productCode ? `<small class="bill-item-small">${product.productCode}</small>` : ''}
+                      ${product.model ? `<small class="bill-item-small">${product.model}</small>` : ''}
                     </span>
                     <span>₹${product.sellPrice}</span>
-                    <span>${product.quantity}${product.unit ? ' ' + product.unit : ''}</span>
+                    <span>${product.quantity}</span>
                     <span>₹${product.total.toFixed(2)}</span>
                   </div>
                 `).join('')}
@@ -2068,8 +2021,8 @@ const Bill = () => {
             </div>
             
             <div class="bill-footer">
-              <p>Thank you for your business!</p>
-              <p>Quality Fabrics | No Exchange on Cut Pieces</p>
+              <p>Thank you for your purchase!</p>
+              <p>Goods once sold not returnable</p>
               <p>** Computer generated bill **</p>
               ${paymentMethod !== 'cash' && transactionId ? `
               <p>${paymentMethod.toUpperCase()}: ${transactionId}</p>
@@ -2344,76 +2297,260 @@ const Bill = () => {
     }
   };
 
-  // Handle WhatsApp share
-  const handleWhatsAppShare = () => {
-    if (!customerPhone) {
-      setError('Please enter customer phone number to share via WhatsApp');
-      setTimeout(() => setError(''), 3000);
-      return;
-    }
+  // Generate professional PDF bill
+  const generateBillPDF = (currentBillNumber) => {
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const pageW = doc.internal.pageSize.getWidth();
+    const margin = 15;
+    const contentW = pageW - margin * 2;
 
-    // Clean phone number (remove non-digits)
-    const cleanPhone = customerPhone.replace(/\D/g, '');
-
-    // Check if phone number is valid
-    if (cleanPhone.length < 10) {
-      setError('Please enter a valid 10-digit phone number');
-      setTimeout(() => setError(''), 3000);
-      return;
-    }
-
-    // Format phone number for WhatsApp (add country code if not present)
-    const whatsappNumber = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
-
-    // Create message
-    const subtotal = calculateSubtotal();
-    const discountAmount = calculateDiscountAmount();
-    const taxAmount = calculateTaxAmount();
-    const total = calculateTotal();
-    const due = calculateDue();
     const activeProducts = selectedProducts.filter(p => p.quantity > 0);
+    const subtotal    = calculateSubtotal();
+    const discAmt     = calculateDiscountAmount();
+    const taxAmt      = calculateTaxAmount();
+    const total       = calculateTotal();
+    const due         = calculateDue();
+    const change      = calculateChange();
 
-    let message = `*RV Textiles*\n`;
-    message += `${shopDetails.address}\n`;
-    message += `${shopDetails.city}\n`;
-    if (shopDetails.phone) message += `Ph: ${shopDetails.phone}\n`;
-    message += `Bill No: ${billNumber}\n`;
-    message += `Date: ${currentDate} ${currentTime}\n`;
-    message += `Customer: ${customerName}\n`;
-    message += `Type: ${customerType.toUpperCase()}\n`;
-    if (orderReference) message += `Order Ref: ${orderReference}\n`;
-    if (deliveryNote) message += `Delivery Note: ${deliveryNote}\n`;
-    message += `================\n`;
-    message += `ITEMS:\n`;
+    // ── HEADER background ──────────────────────────────────────
+    doc.setFillColor(18, 140, 126); // WhatsApp teal for brand
+    doc.rect(0, 0, pageW, 38, 'F');
 
-    activeProducts.forEach(p => {
-      message += `${p.name.substring(0, 15)} ${p.quantity}${p.unit ? ' ' + p.unit : ''} x ₹${p.sellPrice} = ₹${p.total.toFixed(2)}\n`;
+    // Shop name
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(18);
+    doc.text(shopDetails.name.toUpperCase(), pageW / 2, 14, { align: 'center' });
+
+    // Address
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    const addrLine = `${shopDetails.address}, ${shopDetails.city}`.trim().replace(/\s+/g, ' ');
+    doc.text(addrLine, pageW / 2, 21, { align: 'center' });
+
+    const contacts = [];
+    if (shopDetails.phone) contacts.push(`Ph: ${shopDetails.phone}`);
+    if (shopDetails.gst)   contacts.push(`GST: ${shopDetails.gst}`);
+    if (contacts.length)   doc.text(contacts.join('   |   '), pageW / 2, 27, { align: 'center' });
+
+    // TAX INVOICE label
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(255, 240, 180);
+    doc.text('TAX INVOICE', pageW / 2, 34, { align: 'center' });
+
+    // ── BILL INFO + CUSTOMER side-by-side ──────────────────────
+    let y = 46;
+    doc.setTextColor(30, 30, 30);
+    doc.setFontSize(9);
+
+    // Left box — Bill details
+    doc.setFillColor(245, 250, 249);
+    doc.roundedRect(margin, y, contentW * 0.48, 30, 2, 2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(18, 140, 126);
+    doc.text('BILL DETAILS', margin + 4, y + 6);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(50, 50, 50);
+    doc.setFontSize(8.5);
+    doc.text(`Bill No  :  ${currentBillNumber}`, margin + 4, y + 13);
+    doc.text(`Date      :  ${currentDate}`, margin + 4, y + 19);
+    doc.text(`Time      :  ${currentTime}`, margin + 4, y + 25);
+
+    // Right box — Customer details
+    const rxStart = margin + contentW * 0.52;
+    const rxW = contentW * 0.48;
+    doc.setFillColor(245, 250, 249);
+    doc.roundedRect(rxStart, y, rxW, 30, 2, 2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(18, 140, 126);
+    doc.text('CUSTOMER', rxStart + 4, y + 6);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(50, 50, 50);
+    doc.setFontSize(8.5);
+    doc.text(`Name     :  ${customerName}`, rxStart + 4, y + 13);
+    if (customerPhone) doc.text(`Phone    :  ${customerPhone}`, rxStart + 4, y + 19);
+    if (customerAddress) {
+      const addr = doc.splitTextToSize(`Address :  ${customerAddress}`, rxW - 8);
+      doc.text(addr[0], rxStart + 4, y + 25);
+    }
+    if (customerGST) doc.text(`GSTIN    :  ${customerGST}`, rxStart + 4, y + 25);
+
+    // Vehicle info
+    y += 36;
+    if (vehicleName || vehicleNumber) {
+      doc.setFillColor(255, 251, 235);
+      doc.roundedRect(margin, y, contentW, 10, 2, 2, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(120, 90, 0);
+      doc.setFontSize(8);
+      const vInfo = [vehicleName && `Vehicle: ${vehicleName}`, vehicleNumber && `Reg No: ${vehicleNumber}`].filter(Boolean).join('   |   ');
+      doc.text(vInfo, margin + 4, y + 6.5);
+      y += 14;
+    }
+
+    // ── ITEMS TABLE ───────────────────────────────────────────
+    y += 2;
+    autoTable(doc, {
+      startY: y,
+      head: [['#', 'Item Description', 'Model', 'Qty', 'Unit Price', 'Total']],
+      body: activeProducts.map((p, i) => [
+        i + 1,
+        p.name,
+        p.model || '-',
+        p.quantity,
+        `Rs.${p.sellPrice.toFixed(2)}`,
+        `Rs.${p.total.toFixed(2)}`,
+      ]),
+      headStyles: {
+        fillColor: [18, 140, 126],
+        textColor: 255,
+        fontStyle: 'bold',
+        fontSize: 9,
+        halign: 'center',
+      },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 10 },
+        1: { cellWidth: 65 },
+        2: { cellWidth: 30 },
+        3: { halign: 'center', cellWidth: 15 },
+        4: { halign: 'right', cellWidth: 28 },
+        5: { halign: 'right', cellWidth: 28, fontStyle: 'bold' },
+      },
+      alternateRowStyles: { fillColor: [240, 250, 248] },
+      bodyStyles: { fontSize: 9, textColor: [40, 40, 40] },
+      margin: { left: margin, right: margin },
+      tableLineColor: [200, 230, 225],
+      tableLineWidth: 0.3,
     });
 
-    message += `================\n`;
-    message += `Subtotal: ₹${subtotal.toFixed(2)}\n`;
-    if (discountAmount > 0) message += `Discount: -₹${discountAmount.toFixed(2)}\n`;
-    if (taxAmount > 0) message += `Tax: +₹${taxAmount.toFixed(2)}\n`;
-    message += `*TOTAL: ₹${total.toFixed(2)}*\n`;
-    message += `================\n`;
-    message += `Payment: ${paymentMethod.toUpperCase()}\n`;
-    message += `Paid: ₹${paidAmount.toFixed(2)}\n`;
-    message += `Status: ${paymentStatus.toUpperCase()}\n`;
-    if (due > 0) message += `Due: ₹${due.toFixed(2)}\n`;
-    message += `================\n`;
-    message += `Thank you for your business!\n`;
-    message += `Quality Fabrics | No Exchange on Cut Pieces\n`;
-    message += `Created by: ${createdBy}`;
+    // ── TOTALS SECTION ────────────────────────────────────────
+    const afterTableY = doc.lastAutoTable.finalY + 6;
+    const totW = 80;
+    const totX = pageW - margin - totW;
+    let ty = afterTableY;
 
-    // Encode message for URL
-    const encodedMessage = encodeURIComponent(message);
+    const addTotRow = (label, value, bold = false, color = [40, 40, 40]) => {
+      doc.setFont('helvetica', bold ? 'bold' : 'normal');
+      doc.setFontSize(bold ? 10 : 9);
+      doc.setTextColor(...color);
+      doc.text(label, totX, ty);
+      doc.text(value, pageW - margin, ty, { align: 'right' });
+      ty += 7;
+    };
 
-    // Open WhatsApp with customer's number
-    window.open(`https://wa.me/${whatsappNumber}?text=${encodedMessage}`, '_blank');
+    doc.setDrawColor(18, 140, 126);
+    doc.setLineWidth(0.4);
 
-    setSuccess('WhatsApp opened with bill details!');
-    setTimeout(() => setSuccess(''), 3000);
+    addTotRow('Subtotal', `Rs.${subtotal.toFixed(2)}`);
+    if (discAmt > 0) addTotRow(`Discount (${discount}${discountType === 'percentage' ? '%' : ' Rs.'})`, `-Rs.${discAmt.toFixed(2)}`, false, [180, 60, 60]);
+    if (taxAmt > 0)  addTotRow(`Tax (${tax}${taxType === 'percentage' ? '%' : ' Rs.'})`, `+Rs.${taxAmt.toFixed(2)}`);
+
+    // Total row with background
+    doc.setFillColor(18, 140, 126);
+    doc.roundedRect(totX - 4, ty - 1, totW + 4 + margin - 1, 10, 2, 2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(255, 255, 255);
+    doc.text('TOTAL', totX, ty + 6.5);
+    doc.text(`Rs.${total.toFixed(2)}`, pageW - margin, ty + 6.5, { align: 'right' });
+    ty += 16;
+
+    // Payment info
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(50, 50, 50);
+    addTotRow('Payment Method', paymentMethod.toUpperCase());
+    addTotRow('Amount Paid', `Rs.${paidAmount.toFixed(2)}`);
+
+    const statusColor = paymentStatus === 'paid' ? [0, 150, 100] : paymentStatus === 'partial' ? [180, 120, 0] : [200, 50, 50];
+    addTotRow('Status', paymentStatus.toUpperCase(), true, statusColor);
+    if (due > 0) addTotRow('Balance Due', `Rs.${due.toFixed(2)}`, true, [200, 50, 50]);
+    if (change > 0) addTotRow('Change', `Rs.${change.toFixed(2)}`, false, [0, 150, 100]);
+
+    // ── FOOTER ────────────────────────────────────────────────
+    const footerY = doc.internal.pageSize.getHeight() - 22;
+    doc.setDrawColor(18, 140, 126);
+    doc.setLineWidth(0.5);
+    doc.line(margin, footerY, pageW - margin, footerY);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(18, 140, 126);
+    doc.text('Thank you for your business!', pageW / 2, footerY + 6, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(120, 120, 120);
+    doc.text('Goods once sold are not returnable.  |  This is a computer-generated bill.', pageW / 2, footerY + 12, { align: 'center' });
+    doc.text(`Generated by: ${createdBy}`, pageW / 2, footerY + 17, { align: 'center' });
+
+    return doc;
   };
+
+  // Handle WhatsApp share — generate PDF download + open WhatsApp
+const handleWhatsAppShare = async () => {
+
+  if (!customerPhone) {
+    setError('Please provide a phone number before sharing via WhatsApp.');
+    setTimeout(() => setError(''), 4000);
+    return;
+  }
+  if (selectedProducts.length === 0) {
+    setError('Add at least one product before sharing the bill.');
+    setTimeout(() => setError(''), 3000);
+    return;
+  }
+
+  // ----- Auto‑save if needed -----
+  let currentBillNumber = billNumber;
+  if (!billSaved) {
+    const savedData = await saveBillToDatabase();
+    if (savedData) {
+      currentBillNumber = savedData.billNumber;
+      setBillSaved(true);
+    } else {
+      setError('Bill could not be saved, but you can still share via WhatsApp.');
+      setTimeout(() => setError(''), 3000);
+    }
+  }
+
+  // ----- Generate & download PDF locally -----
+  const doc = generateBillPDF(currentBillNumber);
+  const fileName = `Bill_${currentBillNumber}.pdf`;
+  doc.save(fileName);
+
+  // ----- Build WhatsApp message -----
+  const cleanPhone = customerPhone.replace(/\D/g, '');
+  const whatsappNumber = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+  const due = calculateDue();
+  const msgLines = [
+    `Hello ${customerName || 'Customer'},`,
+    '',
+    'Thank you for shopping at *Avva Inventory*!',
+    '',
+    `*Bill No:* ${currentBillNumber || '—'}`,
+    `*Date:* ${formatDateTime(new Date())}`,
+    `*Total Amount:* Rs.${calculateTotal().toFixed(2)}`,
+    `*Payment Status:* ${paymentStatus?.toUpperCase() || '—'}`,
+    ...(due > 0 ? [`*Balance Due:* Rs.${due.toFixed(2)}`] : []),
+    '',
+    '📄 PDF bill has been downloaded to your device.',
+    'For any queries, contact us at Avva Inventory.',
+  ];
+  const encodedMessage = encodeURIComponent(msgLines.join('\n'));
+  const waUrl = `https://api.whatsapp.com/send?phone=${whatsappNumber}&text=${encodedMessage}`;
+  window.open(waUrl, '_blank');
+
+  setSuccess('PDF bill downloaded and WhatsApp opened.');
+  setTimeout(() => setSuccess(''), 6000);
+};
+
+  
+
+
+
+
 
   // Clear/delete draft bill
   const clearBill = (confirmUser = true) => {
@@ -2425,10 +2562,10 @@ const Bill = () => {
       setCustomerEmail('');
       setCustomerGST('');
       setCustomerAddress('');
-      setCustomerType('retail');
+      setCustomerType('external');
       setCustomerDiscount(0);
-      setOrderReference('');
-      setDeliveryNote('');
+      setVehicleName('');
+      setVehicleNumber('');
       setDiscount(0);
       setDiscountType('percentage');
       setManualDiscount(false);
@@ -2593,7 +2730,7 @@ const Bill = () => {
               style={baseStyles.searchInput}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Type name, product code (SKU) or category…"
+              placeholder="Type product name or model..."
               autoComplete="off"
               onFocus={(e) => {
                 e.target.style.borderColor = '#60a5fa';
@@ -2622,10 +2759,7 @@ const Bill = () => {
                       <div style={baseStyles.resultInfo}>
                         <div style={baseStyles.resultName}>{product.name}</div>
                         <div style={baseStyles.resultDetails}>
-                          {product.productCode ? <span style={{ fontFamily: 'monospace', color: '#fbbf24', marginRight: '6px' }}>{product.productCode}</span> : null}
-                          {product.category ? <span style={{ color: '#a5b4fc', marginRight: '6px' }}>{product.category}</span> : null}
-                          {product.unit ? <span style={{ color: '#6ee7b7', marginRight: '6px' }}>{product.unit}</span> : null}
-                          Stock: <span style={{ color: product.quantity > 0 ? '#34d399' : '#f87171', fontWeight: 'bold' }}>{product.quantity}</span>
+                          {product.model ? `${product.model} | ` : ''}Stock: <span style={{ color: product.quantity > 0 ? '#34d399' : '#f87171', fontWeight: 'bold' }}>{product.quantity}</span>
                         </div>
                       </div>
                       <div style={baseStyles.resultPrice}>₹{product.sellPrice}</div>
@@ -2647,7 +2781,7 @@ const Bill = () => {
               value={barcode}
               onChange={(e) => setBarcode(e.target.value)}
               onKeyPress={handleBarcodeKeyPress}
-              placeholder="🏷️ Enter Product Code (SKU)…"
+              placeholder="📱 Scan barcode..."
               onFocus={(e) => e.target.style.borderColor = '#34d399'}
               onBlur={(e) => e.target.style.borderColor = '#334155'}
             />
@@ -2680,10 +2814,7 @@ const Bill = () => {
                   <div style={baseStyles.itemInfo}>
                     <span style={baseStyles.itemName}>{product.name}</span>
                     <span style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>
-                      {product.productCode ? <span style={{ fontFamily: 'monospace', color: '#fbbf24', marginRight: '4px' }}>{product.productCode}</span> : null}
-                      {product.category ? <span style={{ color: '#a5b4fc', marginRight: '4px' }}>{product.category}</span> : null}
-                      {product.unit ? <span style={{ color: '#6ee7b7', marginRight: '4px' }}>{product.unit}</span> : null}
-                      Stock: {product.maxQuantity}
+                      {product.model ? `${product.model} • ` : ''}Stock: {product.maxQuantity}
                     </span>
                   </div>
                   <div style={baseStyles.itemPrice}>₹{product.sellPrice}</div>
@@ -2752,7 +2883,7 @@ const Bill = () => {
             ref={billPaperRef}
           >
             <div className="bill-header">
-              <img src="/rv-textiles-logo.jpeg" alt="RV Textiles Logo" style={{ maxWidth: '100px', marginBottom: '5px', display: 'block', marginLeft: 'auto', marginRight: 'auto' }} />
+              <img src="/avva-logo.jpeg" alt="Avva Inventory Logo" style={{ maxWidth: '100px', marginBottom: '5px', display: 'block', marginLeft: 'auto', marginRight: 'auto' }} />
               <h1 style={baseStyles.billHeaderH1}>{shopDetails.name}</h1>
               <p style={baseStyles.billHeaderP}>{shopDetails.address}</p>
               <p style={baseStyles.billHeaderP}>{shopDetails.city}</p>
@@ -2781,17 +2912,10 @@ const Bill = () => {
                 <span
                   style={{
                     ...baseStyles.customerTypeBadge,
-                    ...(customerType === 'wholesale' ? { background: '#d1fae5', color: '#065f46' } :
-                        customerType === 'bulk' ? { background: '#ede9fe', color: '#4c1d95' } :
-                        customerType === 'corporate' ? { background: '#dbeafe', color: '#1e40af' } :
-                        { background: '#fef3c7', color: '#92400e' })
+                    ...(customerType === 'internal' ? baseStyles.internalBadge : baseStyles.externalBadge)
                   }}
                 >
-                  {customerType === 'wholesale' ? '🏭 WHOLESALE' :
-                   customerType === 'bulk' ? '📦 BULK' :
-                   customerType === 'corporate' ? '🏢 CORPORATE' :
-                   customerType === 'walk-in' ? '🚶 WALK-IN' :
-                   '🛍️ RETAIL'}
+                  {customerType === 'internal' ? '🏢 INTERNAL' : '👤 EXTERNAL'}
                 </span>
               </div>
 
@@ -2829,11 +2953,14 @@ const Bill = () => {
               )}
             </div>
 
-            {/* Order Reference Section */}
-            {(orderReference || deliveryNote) && (
-              <div style={{ margin: '5px 0', padding: '3px', background: '#f0f0f0', fontSize: '9px' }}>
-                {orderReference && <div><strong>Order Ref:</strong> {orderReference}</div>}
-                {deliveryNote && <div><strong>Delivery Note:</strong> {deliveryNote}</div>}
+            {/* Vehicle Section */}
+
+
+            {/* Display vehicle info in print version */}
+            {(vehicleName || vehicleNumber) && (
+              <div style={{ margin: '5px 0', padding: '3px', background: '#f0f0f0', fontSize: '9px' }} className="no-print-visible">
+                <div><strong>Vehicle:</strong> {vehicleName || '-'}</div>
+                {vehicleNumber && <div><strong>Reg No:</strong> {vehicleNumber}</div>}
               </div>
             )}
 
@@ -2843,14 +2970,11 @@ const Bill = () => {
                 value={customerType}
                 onChange={(e) => {
                   setCustomerType(e.target.value);
-                  setManualDiscount(false);
+                  setManualDiscount(false); // Reset manual discount flag when customer type changes
                 }}
               >
-                <option value="retail">🛍️ Retail Customer</option>
-                <option value="wholesale">🏭 Wholesale (10% off)</option>
-                <option value="bulk">📦 Bulk Order (15% off)</option>
-                <option value="corporate">🏢 Corporate</option>
-                <option value="walk-in">🚶 Walk-in</option>
+                <option value="external">👤 External Customer</option>
+                <option value="internal">🏢 Internal (Staff)</option>
               </select>
 
               <input
@@ -2897,22 +3021,6 @@ const Bill = () => {
                 onChange={(e) => setCustomerGST(e.target.value)}
                 placeholder="GST Number (if applicable)"
               />
-
-              <input
-                type="text"
-                style={baseStyles.customerInput}
-                value={orderReference}
-                onChange={(e) => setOrderReference(e.target.value)}
-                placeholder="Order Reference / PO Number (optional)"
-              />
-
-              <input
-                type="text"
-                style={baseStyles.customerInput}
-                value={deliveryNote}
-                onChange={(e) => setDeliveryNote(e.target.value)}
-                placeholder="Delivery Note No. (optional)"
-              />
             </div>
 
             {/* Discount Section - Enhanced */}
@@ -2922,10 +3030,7 @@ const Bill = () => {
                 onClick={() => setShowDiscountInput(!showDiscountInput)}
               >
                 <span style={baseStyles.discountTitle}>
-                  {manualDiscount ? '✏️ Manual Discount' :
-                    customerType === 'wholesale' ? '🏭 Wholesale Discount (10%)' :
-                    customerType === 'bulk' ? '📦 Bulk Discount (15%)' :
-                    '💰 Discount'}
+                  {manualDiscount ? '✏️ Manual Discount' : '💰 Default Discount'}
                 </span>
                 <span style={baseStyles.discountToggle}>
                   {showDiscountInput ? '▼' : '▶'}
@@ -2958,9 +3063,9 @@ const Bill = () => {
 
               <div style={baseStyles.discountAmount}>
                 Discount Amount: -₹{discountAmount.toFixed(2)}
-                {!manualDiscount && (customerType === 'wholesale' || customerType === 'bulk') && (
+                {!manualDiscount && customerType === 'internal' && (
                   <span style={{ fontSize: '8px', marginLeft: '5px', color: '#666' }}>
-                    (Trade discount)
+                    (Staff discount)
                   </span>
                 )}
               </div>
@@ -2985,9 +3090,9 @@ const Bill = () => {
             <div className="bill-items">
               <div className="bill-items-header">
                 <span>Item</span>
-                <span>Rate</span>
-                <span>Qty/Unit</span>
-                <span>Amount</span>
+                <span>Price</span>
+                <span>Qty</span>
+                <span>Total</span>
               </div>
               <div>
                 {activeProducts.length === 0 ? (
@@ -3002,12 +3107,12 @@ const Bill = () => {
                           ? product.name.substring(0, 10) + '...'
                           : product.name
                         }
-                        {product.productCode && (
-                          <small style={baseStyles.billItemSmall}>{product.productCode}</small>
+                        {product.model && (
+                          <small style={baseStyles.billItemSmall}>{product.model}</small>
                         )}
                       </span>
                       <span>₹{product.sellPrice}</span>
-                      <span>{product.quantity}{product.unit ? ` ${product.unit}` : ''}</span>
+                      <span>{product.quantity}</span>
                       <span>₹{product.total.toFixed(2)}</span>
                     </div>
                   ))
@@ -3214,8 +3319,8 @@ const Bill = () => {
             </div>
 
             <div className="bill-footer">
-              <p style={baseStyles.billFooterP}>Thank you for your business!</p>
-              <p style={baseStyles.billFooterP}>Quality Fabrics | No Exchange on Cut Pieces</p>
+              <p style={baseStyles.billFooterP}>Thank you for your purchase!</p>
+              <p style={baseStyles.billFooterP}>Goods once sold not returnable</p>
               <p style={baseStyles.billFooterP}>** Computer generated bill **</p>
               {paymentMethod !== 'cash' && transactionId && (
                 <p style={baseStyles.billFooterP}>
@@ -3277,24 +3382,142 @@ const Bill = () => {
             </button>
           </div>
 
-          {/* WhatsApp Share Button - Always visible when bill is saved */}
-          {showWhatsApp && lastGeneratedBill && (
-            <button
-              style={baseStyles.whatsappButton}
-              onClick={handleWhatsAppShare}
-              onMouseEnter={(e) => e.currentTarget.style.background = '#128C7E'}
-              onMouseLeave={(e) => e.currentTarget.style.background = '#25D366'}
-            >
-              <span>📱</span>
-              Share Bill on WhatsApp to {customerPhone || 'Customer'}
-            </button>
-          )}
+          {/* WhatsApp Share Button — Professional */}
+          <div style={{ marginTop: '14px' }}>
+            {/* Divider */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              marginBottom: '10px',
+            }}>
+              <div style={{ flex: 1, height: '1px', background: 'rgba(255,255,255,0.1)' }} />
+              <span style={{ fontSize: '10px', color: '#64748b', letterSpacing: '1px', textTransform: 'uppercase', fontWeight: '600' }}>
+                Share
+              </span>
+              <div style={{ flex: 1, height: '1px', background: 'rgba(255,255,255,0.1)' }} />
+            </div>
 
-          {billSaved && (
-            <p style={{ fontSize: '10px', color: '#28a745', textAlign: 'center', marginTop: '5px' }}>
-              ✓ Bill saved to database
-            </p>
-          )}
+            <button
+              onClick={handleWhatsAppShare}
+              disabled={loading}
+              onMouseEnter={(e) => {
+                if (activeProducts.length > 0 && customerPhone && !loading) {
+                  e.currentTarget.style.background = 'linear-gradient(135deg, #1ebe5d 0%, #0ea563 50%, #075E54 100%)';
+                  e.currentTarget.style.boxShadow = '0 8px 24px rgba(37, 211, 102, 0.55)';
+                  e.currentTarget.style.transform = 'translateY(-2px)';
+                }
+              }}
+              onMouseLeave={(e) => {
+                if (activeProducts.length > 0 && customerPhone && !loading) {
+                  e.currentTarget.style.background = 'linear-gradient(135deg, #25D366 0%, #128C7E 100%)';
+                  e.currentTarget.style.boxShadow = '0 4px 16px rgba(37, 211, 102, 0.35)';
+                  e.currentTarget.style.transform = 'translateY(0)';
+                }
+              }}
+              title={
+                !customerPhone
+                  ? 'Enter customer phone number to send via WhatsApp'
+                  : activeProducts.length === 0
+                  ? 'Add items to the bill first'
+                  : `Send bill to ${customerPhone} via WhatsApp`
+              }
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                width: '100%',
+                padding: '13px 16px',
+                background: (activeProducts.length === 0 || !customerPhone || loading)
+                  ? 'linear-gradient(135deg, #4a7a5a 0%, #3a6b4a 100%)'
+                  : 'linear-gradient(135deg, #25D366 0%, #128C7E 100%)',
+                color: 'white',
+                border: 'none',
+                borderRadius: '10px',
+                cursor: (activeProducts.length === 0 || !customerPhone || loading) ? 'not-allowed' : 'pointer',
+                fontFamily: "'Inter', -apple-system, sans-serif",
+                boxShadow: (activeProducts.length > 0 && customerPhone && !loading)
+                  ? '0 4px 16px rgba(37, 211, 102, 0.35)'
+                  : 'none',
+                transition: 'all 0.25s ease',
+                opacity: loading ? 0.75 : 1,
+                position: 'relative',
+                overflow: 'hidden',
+              }}
+            >
+              {/* Left: Icon + Text */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                {/* WhatsApp Icon circle */}
+                <div style={{
+                  width: '34px',
+                  height: '34px',
+                  borderRadius: '50%',
+                  background: 'rgba(255,255,255,0.18)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="white">
+                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
+                  </svg>
+                </div>
+
+                {/* Text block */}
+                <div style={{ textAlign: 'left' }}>
+                  <div style={{ fontSize: '13px', fontWeight: '700', letterSpacing: '0.2px', lineHeight: 1.3 }}>
+                    {loading ? 'Saving Bill...' : 'Send via WhatsApp'}
+                  </div>
+                  <div style={{ fontSize: '11px', fontWeight: '400', opacity: 0.85, marginTop: '2px', letterSpacing: '0.1px' }}>
+                    {loading
+                      ? 'Please wait...'
+                      : !customerPhone
+                      ? 'Enter phone number to enable'
+                      : activeProducts.length === 0
+                      ? 'Add items to the bill first'
+                      : `To: +91 ${customerPhone}`
+                    }
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Arrow icon */}
+              <div style={{
+                width: '28px',
+                height: '28px',
+                borderRadius: '50%',
+                background: 'rgba(255,255,255,0.15)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}>
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="22" y1="2" x2="11" y2="13"/>
+                  <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                </svg>
+              </div>
+            </button>
+
+            {/* Bill saved badge */}
+            {billSaved && (
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '5px',
+                marginTop: '8px',
+                fontSize: '11px',
+                color: '#34d399',
+                fontWeight: '600',
+              }}>
+                <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#34d399" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="20 6 9 17 4 12"/>
+                </svg>
+                Bill saved to database
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

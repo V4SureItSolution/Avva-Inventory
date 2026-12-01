@@ -6,18 +6,16 @@ from sqlalchemy import and_
 from app import db
 from app.models import Employee, Attendance
 from app.models.salary import SalaryStructure, Payroll
-from flask_cors import CORS
 import logging
 
 salary_bp = Blueprint('salary', __name__)
-CORS(salary_bp)
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------
 # SALARY STRUCTURE ENDPOINTS
 # ---------------------------------------------------------
 
-@salary_bp.route('/salary/structures', methods=['GET'])
+@salary_bp.route('/structures', methods=['GET'])
 def get_all_salary_structures():
     """Get salary structures for all employees"""
     try:
@@ -57,11 +55,11 @@ def get_all_salary_structures():
         return jsonify({'error': str(e)}), 500
 
 
-@salary_bp.route('/salary/structure/<int:employee_id>', methods=['GET'])
+@salary_bp.route('/structure/<int:employee_id>', methods=['GET'])
 def get_salary_structure(employee_id):
     """Get salary structure for a specific employee"""
     try:
-        employee = db.get_or_404(Employee, employee_id)
+        employee = Employee.query.get_or_404(employee_id)
         struct = SalaryStructure.query.filter_by(employee_id=employee.id).first()
         if not struct:
             return jsonify({
@@ -86,7 +84,7 @@ def get_salary_structure(employee_id):
         return jsonify({'error': str(e)}), 500
 
 
-@salary_bp.route('/salary/structure', methods=['POST'])
+@salary_bp.route('/structure', methods=['POST'])
 def save_salary_structure():
     """Create or update employee salary structure"""
     try:
@@ -96,7 +94,7 @@ def save_salary_structure():
         if not employee_id:
             return jsonify({'error': 'employee_id is required'}), 400
             
-        employee = db.session.get(Employee, employee_id)
+        employee = Employee.query.get(employee_id)
         if not employee:
             return jsonify({'error': 'Employee not found'}), 404
             
@@ -127,7 +125,7 @@ def save_salary_structure():
 # PAYROLL GENERATION & MANAGEMENT ENDPOINTS
 # ---------------------------------------------------------
 
-@salary_bp.route('/salary/payroll/generate', methods=['POST'])
+@salary_bp.route('/payroll/generate', methods=['POST'])
 def generate_payroll():
     """Generate monthly payroll by inspecting Attendance logs for selected month/year"""
     try:
@@ -269,7 +267,7 @@ def generate_payroll():
         return jsonify({'error': str(e)}), 500
 
 
-@salary_bp.route('/salary/payroll', methods=['GET'])
+@salary_bp.route('/payroll', methods=['GET'])
 def get_payrolls():
     """Get payroll history with filtering by month, year, status, search"""
     try:
@@ -305,7 +303,7 @@ def get_payrolls():
         return jsonify({'error': str(e)}), 500
 
 
-@salary_bp.route('/salary/report/summary', methods=['GET'])
+@salary_bp.route('/report/summary', methods=['GET'])
 def get_payroll_report_summary():
     """Get aggregated report summary for month/year and employee history analytics"""
     try:
@@ -372,11 +370,11 @@ def get_payroll_report_summary():
         return jsonify({'error': str(e)}), 500
 
 
-@salary_bp.route('/salary/payroll/<int:payroll_id>', methods=['PUT'])
+@salary_bp.route('/payroll/<int:payroll_id>', methods=['PUT'])
 def update_payroll(payroll_id):
     """Update payroll details (e.g. bonus, deductions, notes)"""
     try:
-        payroll = db.get_or_404(Payroll, payroll_id)
+        payroll = Payroll.query.get_or_404(payroll_id)
         data = request.get_json() or {}
         
         if 'bonus' in data:
@@ -414,11 +412,11 @@ def update_payroll(payroll_id):
         return jsonify({'error': str(e)}), 500
 
 
-@salary_bp.route('/salary/payroll/<int:payroll_id>/pay', methods=['POST'])
+@salary_bp.route('/payroll/<int:payroll_id>/pay', methods=['POST'])
 def process_payroll_payment(payroll_id):
     """Mark payroll as Paid with payment date, mode, and transaction reference & generate notification"""
     try:
-        payroll = db.get_or_404(Payroll, payroll_id)
+        payroll = Payroll.query.get_or_404(payroll_id)
         data = request.get_json() or {}
         
         payroll.payment_status = 'Paid'
@@ -453,11 +451,11 @@ def process_payroll_payment(payroll_id):
         return jsonify({'error': str(e)}), 500
 
 
-@salary_bp.route('/salary/payroll/<int:payroll_id>/read-notification', methods=['POST'])
+@salary_bp.route('/payroll/<int:payroll_id>/read-notification', methods=['POST'])
 def mark_notification_read(payroll_id):
     """Mark employee salary notification as read"""
     try:
-        payroll = db.get_or_404(Payroll, payroll_id)
+        payroll = Payroll.query.get_or_404(payroll_id)
         payroll.notification_read = True
         db.session.commit()
         return jsonify({'message': 'Notification marked as read'}), 200
@@ -467,11 +465,11 @@ def mark_notification_read(payroll_id):
         return jsonify({'error': str(e)}), 500
 
 
-@salary_bp.route('/salary/payroll/<int:payroll_id>/slip', methods=['GET'])
+@salary_bp.route('/payroll/<int:payroll_id>/slip', methods=['GET'])
 def get_payslip_data(payroll_id):
     """Get full detailed payslip document data"""
     try:
-        payroll = db.get_or_404(Payroll, payroll_id)
+        payroll = Payroll.query.get_or_404(payroll_id)
         struct = SalaryStructure.query.filter_by(employee_id=payroll.employee_id).first()
         emp = payroll.employee
         
@@ -489,7 +487,13 @@ def get_payslip_data(payroll_id):
                 'pan_card_number': emp.pan_card_number,
                 'aadhar_card_number': emp.aadhar_card_number
             },
-            'period': f"{calendar.month_name[payroll.month]} {payroll.year}"
+            'period': f"{calendar.month_name[payroll.month]} {payroll.year}",
+            'company': {
+                'name': 'Avva Inventory Solution',
+                'address': 'No.20, Satya Sai Nagar, Madhavaram, Chennai - 600060',
+                'phone': '',
+                'email': ''
+            }
         }
         return jsonify(slip_data), 200
     except Exception as e:
@@ -497,7 +501,7 @@ def get_payslip_data(payroll_id):
         return jsonify({'error': str(e)}), 500
 
 
-@salary_bp.route('/salary/payroll/reset', methods=['DELETE'])
+@salary_bp.route('/payroll/reset', methods=['DELETE'])
 def reset_all_payrolls():
     """Clear all payroll records (Admin reset)"""
     try:
@@ -507,4 +511,180 @@ def reset_all_payrolls():
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error resetting payrolls: {str(e)}")
+        return jsonify({'error': str(e)}), 500
+
+
+# ---------------------------------------------------------
+# EAZYWORLD COMPATIBLE ENDPOINTS
+# ---------------------------------------------------------
+
+@salary_bp.route('/calculate', methods=['GET'])
+def calculate_salary():
+    """Calculate salary for all employees for given month/year (EazyWorld compatible)"""
+    try:
+        month = request.args.get('month', type=int, default=datetime.now().month)
+        year = request.args.get('year', type=int, default=datetime.now().year)
+        employee_id = request.args.get('employee_id', type=int)
+
+        _, num_days = calendar.monthrange(year, month)
+        start_date = date(year, month, 1)
+        end_date = date(year, month, num_days)
+        total_working_days = 26
+
+        employees = [Employee.query.get(employee_id)] if employee_id else Employee.query.all()
+        employees = [e for e in employees if e]
+
+        reports = []
+        for emp in employees:
+            struct = SalaryStructure.query.filter_by(employee_id=emp.id).first()
+            base_salary = float(struct.base_salary if struct and struct.base_salary else (emp.monthly_salary or 0))
+
+            # Skip employees with no salary configured
+            if base_salary <= 0:
+                continue
+
+            attendances = Attendance.query.filter(
+                and_(
+                    Attendance.employee_id == emp.id,
+                    Attendance.date >= start_date,
+                    Attendance.date <= end_date
+                )
+            ).all()
+
+            present_days = 0.0
+            paid_leave = 0
+            half_days = 0
+            overtime_hours = 0.0
+
+            for att in attendances:
+                status = (att.status or 'present').lower()
+                if status == 'present':
+                    present_days += 1.0
+                elif status in ['half-day', 'half_day', 'halfday']:
+                    present_days += 0.5
+                    half_days += 1
+                elif status == 'late':
+                    present_days += 1.0
+                elif status == 'paid_leave':
+                    present_days += 1.0
+                    paid_leave += 1
+                overtime_hours += float(att.overtime or 0.0)
+
+            # No attendance = 0 present days (don't assume full attendance)
+            absent_days = max(0.0, float(total_working_days) - present_days)
+            daily_rate = base_salary / total_working_days if total_working_days > 0 else 0
+            absent_deduction = round(absent_days * daily_rate, 2)
+            hourly_rate = base_salary / (total_working_days * 8.0) if total_working_days > 0 else 0
+            overtime_pay = round(overtime_hours * hourly_rate * 1.5, 2)
+            net_salary = max(0.0, round(base_salary - absent_deduction + overtime_pay, 2))
+
+            reports.append({
+                'employee_id': emp.id,
+                'employee_code': emp.employee_id,
+                'full_name': emp.full_name,
+                'department': emp.department or 'General',
+                'designation': emp.designation or '',
+                'base_salary': base_salary,
+                'working_days': total_working_days,
+                'present_days': present_days,
+                'absent_days': absent_days,
+                'paid_leave': paid_leave,
+                'half_days': half_days,
+                'overtime_hours': overtime_hours,
+                'overtime_pay': overtime_pay,
+                'absent_deduction': absent_deduction,
+                'net_salary': net_salary
+            })
+
+        return jsonify({'reports': reports, 'month': month, 'year': year}), 200
+    except Exception as e:
+        logger.error(f"Error calculating salary: {str(e)}")
+        return jsonify({'error': str(e)}), 500
+
+
+@salary_bp.route('/payslip', methods=['GET'])
+def get_payslip():
+    """Get payslip for employee for given month/year (EazyWorld compatible)"""
+    try:
+        employee_id = request.args.get('employee_id', type=int)
+        month = request.args.get('month', type=int, default=datetime.now().month)
+        year = request.args.get('year', type=int, default=datetime.now().year)
+
+        if not employee_id:
+            return jsonify({'error': 'employee_id is required'}), 400
+
+        emp = Employee.query.get_or_404(employee_id)
+        struct = SalaryStructure.query.filter_by(employee_id=emp.id).first()
+        base_salary = float(struct.base_salary if struct and struct.base_salary else (emp.monthly_salary or 0))
+
+        _, num_days = calendar.monthrange(year, month)
+        start_date = date(year, month, 1)
+        end_date = date(year, month, num_days)
+        total_working_days = 26
+
+        attendances = Attendance.query.filter(
+            and_(
+                Attendance.employee_id == emp.id,
+                Attendance.date >= start_date,
+                Attendance.date <= end_date
+            )
+        ).all()
+
+        present_days = 0.0
+        paid_leave = 0
+        half_days = 0
+        overtime_hours = 0.0
+
+        for att in attendances:
+            status = (att.status or 'present').lower()
+            if status == 'present':
+                present_days += 1.0
+            elif status in ['half-day', 'half_day', 'halfday']:
+                present_days += 0.5
+                half_days += 1
+            elif status == 'late':
+                present_days += 1.0
+            elif status == 'paid_leave':
+                present_days += 1.0
+                paid_leave += 1
+            overtime_hours += float(att.overtime or 0.0)
+
+        # No attendance = 0 present days
+        absent_days = max(0.0, float(total_working_days) - present_days)
+        daily_rate = base_salary / total_working_days if total_working_days > 0 else 0
+        absent_deduction = round(absent_days * daily_rate, 2)
+        hourly_rate = base_salary / (total_working_days * 8.0) if total_working_days > 0 else 0
+        overtime_pay = round(overtime_hours * hourly_rate * 1.5, 2)
+        net_salary = max(0.0, round(base_salary - absent_deduction + overtime_pay, 2))
+
+        month_name = calendar.month_name[month]
+        payslip_number = f"PAY-{emp.employee_id}-{year}{month:02d}"
+
+        return jsonify({
+            'payslip_number': payslip_number,
+            'period': f"{month_name} {year}",
+            'issue_date': date.today().strftime('%d %b %Y'),
+            'employee': {
+                'id': emp.id,
+                'employee_id': emp.employee_id,
+                'full_name': emp.full_name,
+                'department': emp.department or 'General',
+                'designation': emp.designation or '',
+                'email': emp.email
+            },
+            'summary': {
+                'working_days': total_working_days,
+                'present_days': present_days,
+                'absent_days': absent_days,
+                'paid_leave': paid_leave,
+                'half_days': half_days,
+                'overtime_hours': overtime_hours,
+                'base_salary': base_salary,
+                'overtime_pay': overtime_pay,
+                'absent_deduction': absent_deduction,
+                'net_salary': net_salary
+            }
+        }), 200
+    except Exception as e:
+        logger.error(f"Error fetching payslip: {str(e)}")
         return jsonify({'error': str(e)}), 500

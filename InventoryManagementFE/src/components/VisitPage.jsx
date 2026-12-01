@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api, { API_BASE_URL } from '../utils/api';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import jsPDF from 'jspdf';
@@ -78,7 +78,7 @@ const VisitBillPage = () => {
   
   // Company/Shop Details from Backend
   const [companyDetails, setCompanyDetails] = useState({
-    name: "RV Textiles",
+    name: "Avva Inventory",
     address: "No.71, M.T.H.road (Opp padi post office)",
     city: "Padi, Chennai - 600 050",
     phone: "98657 09626",
@@ -107,16 +107,6 @@ const VisitBillPage = () => {
   });
   const [sortBy, setSortBy] = useState('newest');
 
-  const API_BASE_URL = 'http://localhost:5000/api';
-
-  // Create axios instance with credentials
-  const api = axios.create({
-    baseURL: API_BASE_URL,
-    withCredentials: true,
-    headers: {
-      'Content-Type': 'application/json'
-    }
-  });
 
   // Payment method icons and colors
   const paymentMethodMap = {
@@ -142,11 +132,9 @@ const VisitBillPage = () => {
     fetchCompanies();
   }, []);
 
-  // Load bills on component mount
+  // Load bills on component mount (always fetch, even if no company selected)
   useEffect(() => {
-    if (selectedCompanyId) {
-      fetchBills();
-    }
+    fetchBills();
   }, [selectedCompanyId]);
 
   // Apply filters whenever filter criteria change
@@ -184,7 +172,7 @@ const VisitBillPage = () => {
       } else {
         // Use default company details
         setCompanyDetails({
-          name: "RV Textiles",
+          name: "Avva Inventory",
           address: "No.71, M.T.H.road (Opp padi post office)",
           city: "Padi, Chennai - 600 050",
           phone: "98657 09626",
@@ -199,7 +187,7 @@ const VisitBillPage = () => {
       showMessage("error", "❌ Failed to fetch company details");
       // Use default company details
       setCompanyDetails({
-        name: "RV Textiles",
+        name: "Avva Inventory",
         address: "No.71, M.T.H.road (Opp padi post office)",
         city: "Padi, Chennai - 600 050",
         phone: "93423 01582",
@@ -221,7 +209,7 @@ const VisitBillPage = () => {
       
       const company = response.data;
       setCompanyDetails({
-        name: company.name || "RV Textiles",
+        name: company.name || "Avva Inventory",
         address: company.address || "No.71, M.T.H.road (Opp padi post office)",
         city: company.city || "Padi, Chennai - 600 050",
         phone: company.phone || "93423 01582",
@@ -805,7 +793,7 @@ const VisitBillPage = () => {
       doc.setFontSize(18);
       doc.setTextColor(37, 99, 235); // #2563eb Primary Blue
       doc.setFont('helvetica', 'bold');
-      doc.text(companyDetails.name || 'RV Textiles', 14, 18);
+      doc.text(companyDetails.name || 'Avva Inventory', 14, 18);
 
       doc.setFontSize(8.5);
       doc.setFont('helvetica', 'normal');
@@ -955,7 +943,7 @@ const VisitBillPage = () => {
           doc.setFont('helvetica', 'normal');
           doc.setTextColor(148, 163, 184);
           doc.text(`Page ${data.pageNumber} of ${pageCount}`, pageWidth / 2, pageHeight - 8, { align: 'center' });
-          doc.text('RV Textiles Billing System', 14, pageHeight - 8);
+          doc.text('Avva Inventory Billing System', 14, pageHeight - 8);
         }
       });
 
@@ -1121,7 +1109,7 @@ const VisitBillPage = () => {
         </head>
         <body>
           <div class="header">
-            <img src="/rv-textiles-logo.jpeg" class="logo" alt="RV Textiles Logo" />
+            <img src="/avva-logo.jpeg" class="logo" alt="Avva Inventory Logo" />
             <h1>${companyDetails.name}</h1>
             <p>${companyDetails.address}</p>
             <p>${companyDetails.city}</p>

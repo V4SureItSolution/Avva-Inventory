@@ -4,6 +4,8 @@ from app import db
 from app.models.employee import Employee
 from app.models.usertype import UserType
 from app.models.current_company import Company  # Import Company model
+from app.models.attendance import Attendance
+from app.models.salary import SalaryStructure, Payroll
 from datetime import datetime
 import os
 import traceback
@@ -45,7 +47,7 @@ def record_params(setup_state):
     if not app.secret_key:
         # Generate a secret key for the app
         app.config['SECRET_KEY'] = secrets.token_hex(32)
-        print(f"✅ Secret key configured for employee blueprint")
+        print(f"[+] Secret key configured for employee blueprint")
 
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
@@ -75,7 +77,6 @@ def generate_employee_id():
     last_employee = Employee.query.order_by(Employee.id.desc()).first()
     if last_employee and last_employee.employee_id:
         try:
-            # Extract number from employee_id (e.g., EMP001 -> 1)
             num = int(last_employee.employee_id[3:])
             new_num = num + 1
             return f"EMP{new_num:03d}"
@@ -83,15 +84,20 @@ def generate_employee_id():
             return "EMP001"
     return "EMP001"
 
+def generate_unique_barcode(base_barcode):
+    """Ensure barcode is unique - if taken, auto-increment"""
+    barcode = base_barcode
+    counter = 1
+    while Employee.query.filter_by(barcode=barcode).first():
+        barcode = f"{base_barcode}-{counter}"
+        counter += 1
+    return barcode
+
 def validate_user_type(user_type_name):
-    """Validate that user_type exists in the database"""
-    user_type = UserType.query.filter_by(name=user_type_name).first()
-    if not user_type:
-        # Get all valid user types for error message
-        valid_types = UserType.query.all()
-        valid_type_names = [ut.name for ut in valid_types]
-        raise ValueError(f"Invalid user_type: {user_type_name}. Must be one of: {', '.join(valid_type_names)}")
-    return user_type
+    cleaned_name = str(user_type_name).strip() if user_type_name else ''
+    if not cleaned_name:
+        return UserType.query.first()
+    return UserType.query.filter(func.lower(UserType.name) == cleaned_name.lower()).first()
 
 # ========== AUTHENTICATION ROUTES ==========
 
@@ -205,7 +211,7 @@ def get_current_user():
         return jsonify({'error': 'Not logged in'}), 401
     
     try:
-        employee = db.session.get(Employee, session['user_id'])
+        employee = Employee.query.get(session['user_id'])
         if not employee:
             session.clear()
             return jsonify({'error': 'User not found'}), 404
@@ -262,7 +268,7 @@ def get_employees():
 def get_employee(id):
     """Get a single employee by ID"""
     try:
-        employee = db.session.get(Employee, id)
+        employee = Employee.query.get(id)
         if not employee:
             return jsonify({'error': 'Employee not found'}), 404
         return jsonify(employee.to_dict()), 200
@@ -290,15 +296,31 @@ def create_employee():
         
         # Check if email exists
         email = request.form.get('email')
-        if not email:
+        if not email or not email.strip():
             return jsonify({'error': 'Email is required'}), 400
             
-        existing_email = Employee.query.filter_by(email=email).first()
+        email = email.strip()
+        existing_email = Employee.query.filter(func.lower(Employee.email) == email.lower()).first()
         if existing_email:
-            return jsonify({'error': 'Email already exists'}), 400
+            # Auto-fix: generate unique email variant instead of rejecting
+            import re
+            base = re.sub(r'@.*', '', email)
+            domain = re.sub(r'.*@', '@', email)
+            counter = 1
+            new_email = f"{base}{counter}{domain}"
+            while Employee.query.filter(func.lower(Employee.email) == new_email.lower()).first():
+                counter += 1
+                new_email = f"{base}{counter}{domain}"
+            email = new_email
         
-        # Default user_type for new employees
-        user_type = request.form.get('user_type', 'employee')
+        # Get user_type - use first available or create default
+        user_type_input = request.form.get('user_type', '').strip()
+        if user_type_input:
+            ut = UserType.query.filter(func.lower(UserType.name) == user_type_input.lower()).first()
+            user_type = ut.name if ut else user_type_input
+        else:
+            first_ut = UserType.query.first()
+            user_type = first_ut.name if first_ut else 'employee'
         
         # Handle date of joining
         date_of_joining = None
@@ -315,11 +337,15 @@ def create_employee():
         company_id = request.form.get('company_id')
         
         # Validate company if company_id is provided
-        if company_id:
-            company = db.session.get(Company, company_id)
-            if not company:
-                return jsonify({'error': 'Invalid company selected'}), 400
-            current_company = company.name
+        if company_id and str(company_id).isdigit() and int(company_id) > 0:
+            company = db.session.get(Company, int(company_id))
+            if company:
+                current_company = company.name
+                company_id = int(company_id)
+            else:
+                company_id = None
+        else:
+            company_id = None
         
         # Handle file uploads
         aadhar_file = request.files.get('aadhar_attachment')
@@ -338,6 +364,16 @@ def create_employee():
         password = request.form.get('password')
         password_hash = generate_password_hash(password) if password else None
         
+        salary_raw = request.form.get('monthly_salary')
+        try:
+            monthly_salary = float(salary_raw) if salary_raw else 0.0
+        except (ValueError, TypeError):
+            monthly_salary = 0.0
+
+        # Barcode: use provided or default to employee_id, ensure unique
+        raw_barcode = request.form.get('barcode') or employee_id
+        barcode = generate_unique_barcode(raw_barcode)
+
         # Create employee
         employee = Employee(
             employee_id=employee_id,
@@ -357,6 +393,8 @@ def create_employee():
             emergency_contact=request.form.get('emergency_contact'),
             blood_group=request.form.get('blood_group'),
             marital_status=request.form.get('marital_status'),
+            barcode=barcode,
+            monthly_salary=monthly_salary,
             aadhar_attachment=aadhar_filename,
             pan_attachment=pan_filename
         )
@@ -372,31 +410,31 @@ def create_employee():
         db.session.rollback()
         print(f"Error in create_employee: {str(e)}")
         print(traceback.format_exc())
-        return jsonify({'error': 'Failed to create employee'}), 500
+        return jsonify({'error': str(e)}), 500
 
 @employee_bp.route('/employees/<int:id>', methods=['PUT'])
 def update_employee(id):
     """Update an existing employee"""
     try:
-        employee = db.session.get(Employee, id)
+        employee = Employee.query.get(id)
         if not employee:
             return jsonify({'error': 'Employee not found'}), 404
         
         # Check if email exists for other employee
         email = request.form.get('email')
-        if email and email != employee.email:
-            existing_email = Employee.query.filter_by(email=email).first()
-            if existing_email:
-                return jsonify({'error': 'Email already exists'}), 400
+        if email:
+            email = email.strip()
+            if email.lower() != (employee.email or '').lower():
+                existing_email = Employee.query.filter(func.lower(Employee.email) == email.lower()).first()
+                if existing_email and existing_email.id != employee.id:
+                    return jsonify({'error': f'Email "{email}" is already registered to employee {existing_email.employee_id} ({existing_email.full_name})'}), 400
+                employee.email = email
         
         # Update user_type with validation from database if provided
         user_type = request.form.get('user_type')
         if user_type:
-            try:
-                validate_user_type(user_type)
-                employee.user_type = user_type
-            except ValueError as e:
-                return jsonify({'error': str(e)}), 400
+            valid_ut = validate_user_type(user_type)
+            employee.user_type = valid_ut.name if valid_ut else employee.user_type
         
         # Handle date of joining
         if request.form.get('date_of_joining'):
@@ -412,16 +450,19 @@ def update_employee(id):
         current_company = request.form.get('current_company')
         company_id = request.form.get('company_id')
         
-        if company_id:
-            company = db.session.get(Company, company_id)
-            if not company:
-                return jsonify({'error': 'Invalid company selected'}), 400
-            employee.current_company = company.name
-            employee.company_id = company_id
+        if company_id and str(company_id).isdigit() and int(company_id) > 0:
+            company = db.session.get(Company, int(company_id))
+            if company:
+                employee.current_company = company.name
+                employee.company_id = int(company_id)
+            else:
+                employee.company_id = None
+                if current_company:
+                    employee.current_company = current_company
         elif current_company:
             employee.current_company = current_company
             employee.company_id = None
-        else:
+        elif company_id == '' and current_company == '':
             employee.current_company = None
             employee.company_id = None
         
@@ -474,6 +515,19 @@ def update_employee(id):
             employee.blood_group = request.form.get('blood_group')
         if request.form.get('marital_status'):
             employee.marital_status = request.form.get('marital_status')
+        if request.form.get('barcode'):
+            new_barcode = request.form.get('barcode')
+            # Check duplicate only if barcode changed
+            if new_barcode != employee.barcode:
+                existing = Employee.query.filter_by(barcode=new_barcode).first()
+                if existing and existing.id != employee.id:
+                    return jsonify({'error': f'Barcode "{new_barcode}" is already used by employee {existing.employee_id}'}), 400
+            employee.barcode = new_barcode
+        if request.form.get('monthly_salary') is not None:
+            try:
+                employee.monthly_salary = float(request.form.get('monthly_salary') or 0.0)
+            except:
+                pass
         
         db.session.commit()
         
@@ -489,9 +543,9 @@ def update_employee(id):
 
 @employee_bp.route('/employees/<int:id>', methods=['DELETE'])
 def delete_employee(id):
-    """Delete an employee"""
+    """Delete an employee and all related records (cascade delete)"""
     try:
-        employee = db.session.get(Employee, id)
+        employee = Employee.query.get(id)
         if not employee:
             return jsonify({'error': 'Employee not found'}), 404
         
@@ -508,7 +562,15 @@ def delete_employee(id):
             if os.path.exists(file_path):
                 os.remove(file_path)
 
-        
+        # Delete related attendance records
+        Attendance.query.filter_by(employee_id=id).delete()
+
+        # Delete related salary structure
+        SalaryStructure.query.filter_by(employee_id=id).delete()
+
+        # Delete related payroll records
+        Payroll.query.filter_by(employee_id=id).delete()
+
         db.session.delete(employee)
         db.session.commit()
         
@@ -517,7 +579,8 @@ def delete_employee(id):
     except Exception as e:
         db.session.rollback()
         print(f"Error in delete_employee: {str(e)}")
-        return jsonify({'error': 'Failed to delete employee'}), 500
+        print(traceback.format_exc())
+        return jsonify({'error': 'Failed to delete employee', 'details': str(e)}), 500
 
 @employee_bp.route('/employees/by-type/<user_type>', methods=['GET'])
 def get_employees_by_type(user_type):

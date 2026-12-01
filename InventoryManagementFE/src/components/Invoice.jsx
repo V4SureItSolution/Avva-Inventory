@@ -1,52 +1,16 @@
 import React, { useState, useEffect, useRef } from "react";
-import axios from "axios";
+import api from '../utils/api';
 
 const InvoicePage = () => {
-  // Create axios instance with credentials
-  const api = axios.create({
-    baseURL: 'http://localhost:5000/api',
-    withCredentials: true,
-    headers: {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json'
-    },
-    timeout: 10000
-  });
 
-  // Add request interceptor for debugging
-  api.interceptors.request.use(request => {
-    console.log('Starting Request:', request.method.toUpperCase(), request.url);
-    return request;
-  });
-
-  // Add response interceptor for error handling
-  api.interceptors.response.use(
-    response => {
-      console.log('Response:', response.status);
-      return response;
-    },
-    error => {
-      console.log('Response Error:', error.message);
-      if (error.response) {
-        if (error.response.status === 401) {
-          setIsAuthenticated(false);
-          setError('Session expired. Please login again.');
-          setTimeout(() => {
-            window.location.href = '/login';
-          }, 2000);
-        }
-      }
-      return Promise.reject(error);
-    }
-  );
 
   // Company details
   const companyDetails = {
-    name: "RV Textiles",
-    address: "No.71, M.T.H.road (Opp padi post office), Padi, Chennai - 600 050",
-    phone: "98657 09626",
-    email: "hiprintsolutions@gmail.com",
-    gstin: "33ABCDE1234F1Z5"
+    name: "V4 Sure IT Solutions",
+    address: "No.20, Satya Sai Nagar, Madhavaram, Chennai, Tamil Nadu - 600 060",
+    phone: "+91 9342301582",
+    email: "joinus@v4sureitsolution.com",
+    gstin: "33MCBPS7967R1ZA"
   };
 
   // State for invoices list
@@ -368,6 +332,21 @@ const InvoicePage = () => {
     } catch (err) {
       console.error('Error fetching invoice details:', err);
       setError('Failed to load invoice details');
+      setTimeout(() => setError(''), 3000);
+    }
+  };
+
+  // Delete invoice
+  const deleteInvoice = async (id, invoiceNumber) => {
+    if (!window.confirm(`Are you sure you want to delete Invoice "${invoiceNumber}"? This cannot be undone.`)) return;
+    try {
+      await api.delete(`/invoice/${id}`);
+      setSuccess('Invoice deleted successfully');
+      fetchInvoices();
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      console.error('Error deleting invoice:', err);
+      setError('Failed to delete invoice');
       setTimeout(() => setError(''), 3000);
     }
   };
@@ -695,16 +674,29 @@ const InvoicePage = () => {
     const printWindow = window.open('', '_blank');
 
     if (printWindow) {
+      const safeNumber = (val) => {
+        const num = parseFloat(val);
+        return isNaN(num) ? 0 : num;
+      };
+
+      const logoUrl = `${window.location.origin}/v4sure-logo.jpg`;
+
       const itemsHtml = invoice.items?.map(item => `
         <tr>
-          <td style="padding: 8px; border: 1px solid #ddd;">${item.product_name || item.productName} ${item.product_model ? `(${item.product_model})` : ''}</td>
-          <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">${item.hsn_code || item.hsnCode || '-'}</td>
-          <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">${item.quantity}</td>
-          <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">₹${safeNumber(item.price).toFixed(2)}</td>
-          <td style="padding: 8px; border: 1px solid #ddd; text-align: center;">${safeNumber(item.gst_rate || item.gst)}%</td>
-          <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">₹${safeNumber(item.total).toFixed(2)}</td>
+          <td style="padding: 7px 10px; border: 1px solid #c5eef5; font-size: 11px;">
+            <strong>${item.product_name || item.productName}</strong> ${item.product_model ? `<small style="color: #64748b;">(${item.product_model})</small>` : ''}
+          </td>
+          <td style="padding: 7px 10px; border: 1px solid #c5eef5; text-align: center; font-size: 11px;">${item.hsn_code || item.hsnCode || '-'}</td>
+          <td style="padding: 7px 10px; border: 1px solid #c5eef5; text-align: center; font-size: 11px;">${item.quantity}</td>
+          <td style="padding: 7px 10px; border: 1px solid #c5eef5; text-align: right; font-size: 11px;">₹${safeNumber(item.price).toFixed(2)}</td>
+          <td style="padding: 7px 10px; border: 1px solid #c5eef5; text-align: center; font-size: 11px;">${safeNumber(item.gst_rate || item.gst)}%</td>
+          <td style="padding: 7px 10px; border: 1px solid #c5eef5; text-align: right; font-weight: 700; font-size: 11px;">₹${safeNumber(item.total).toFixed(2)}</td>
         </tr>
-      `).join('') || '';
+      `).join('') || `
+        <tr>
+          <td colspan="6" style="padding: 12px; text-align: center; color: #64748b; border: 1px solid #c5eef5;">No items in invoice</td>
+        </tr>
+      `;
 
       const printContent = `
         <!DOCTYPE html>
@@ -712,9 +704,10 @@ const InvoicePage = () => {
         <head>
           <title>Invoice ${invoice.invoice_number || invoice.invoiceNumber}</title>
           <style>
+            @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap');
             @page {
               size: A4 portrait;
-              margin: 6mm 10mm;
+              margin: 8mm 10mm;
             }
             * {
               box-sizing: border-box;
@@ -722,172 +715,217 @@ const InvoicePage = () => {
               padding: 0;
             }
             body { 
-              font-family: 'Segoe UI', Arial, sans-serif; 
+              font-family: 'Poppins', -apple-system, BlinkMacSystemFont, Arial, sans-serif; 
               color: #1e293b;
-              line-height: 1.35;
+              line-height: 1.4;
               font-size: 11px;
               padding: 5px 0;
+              background: #ffffff;
+              -webkit-print-color-adjust: exact;
+              print-color-adjust: exact;
             }
             p { margin: 2px 0; }
-            .header { 
-              text-align: center; 
-              margin-bottom: 8px; 
-              border-bottom: 2px solid #2563eb;
-              padding-bottom: 6px;
+
+            /* Header Section with Left Logo & Centered Company Details */
+            .header-container { 
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              margin-bottom: 12px; 
+              border-bottom: 2.5px solid #1098b0;
+              padding-bottom: 12px;
+            }
+            .header-logo-box {
+              width: 135px;
+              flex-shrink: 0;
+              display: flex;
+              justify-content: flex-start;
+              align-items: center;
             }
             .company-logo {
-              max-height: 45px;
-              margin-bottom: 4px;
+              height: 120px;
+              width: 120px;
+              max-width: 135px;
               object-fit: contain;
+              display: block;
+            }
+            .header-text-box {
+              flex: 1;
+              text-align: center;
+            }
+            .header-spacer {
+              width: 135px;
+              flex-shrink: 0;
             }
             .company-name { 
-              font-size: 20px; 
-              font-weight: bold; 
-              color: #2563eb;
-              margin-bottom: 2px;
+              font-size: 24px; 
+              font-weight: 800; 
+              color: #1098b0;
+              margin-bottom: 4px;
+              letter-spacing: 0.5px;
             }
             .company-details {
-              font-size: 10.5px;
+              font-size: 11px;
               color: #475569;
+              line-height: 1.5;
             }
+
             .document-title {
-              font-size: 16px;
+              font-size: 17px;
               font-weight: 800;
               text-align: center;
-              margin: 6px 0;
-              color: #2563eb;
-              letter-spacing: 1px;
+              margin: 8px 0;
+              color: #1098b0;
+              letter-spacing: 2px;
             }
             .details-container {
               display: flex;
               justify-content: space-between;
-              margin: 6px 0;
-              gap: 10px;
+              margin: 8px 0;
+              gap: 12px;
             }
             .left-details, .right-details {
               flex: 1;
             }
             .detail-box {
-              background: #f8fafc;
-              padding: 8px 10px;
-              border-radius: 6px;
-              border: 1px solid #e2e8f0;
+              background: #f0fbfd;
+              padding: 10px 14px;
+              border-radius: 8px;
+              border: 1.5px solid #c5eef5;
               height: 100%;
             }
             .detail-box h3 {
               margin-top: 0;
-              margin-bottom: 4px;
-              color: #2563eb;
-              font-size: 11.5px;
-              border-bottom: 1px dashed #cbd5e1;
-              padding-bottom: 2px;
+              margin-bottom: 6px;
+              color: #1098b0;
+              font-size: 12px;
+              font-weight: 700;
+              border-bottom: 1px dashed #1098b0;
+              padding-bottom: 3px;
+              letter-spacing: 0.5px;
             }
             table { 
               width: 100%; 
               border-collapse: collapse; 
-              margin: 6px 0; 
+              margin: 10px 0; 
             }
             th { 
-              background: #2563eb; 
-              color: white; 
-              padding: 5px 8px; 
+              background: #1098b0; 
+              color: #ffffff; 
+              padding: 7px 10px; 
               text-align: left; 
               font-size: 11px;
-              font-weight: 600;
+              font-weight: 700;
+              letter-spacing: 0.5px;
             }
             td { 
-              padding: 5px 8px; 
-              border: 1px solid #cbd5e1; 
+              padding: 6px 10px; 
+              border: 1px solid #c5eef5; 
               font-size: 10.5px;
+            }
+            tbody tr:nth-child(even) {
+              background-color: #f0fbfd;
+            }
+            tbody tr:nth-child(odd) {
+              background-color: #ffffff;
             }
             .summary-wrapper {
               display: flex;
               justify-content: flex-end;
-              margin-top: 4px;
+              margin-top: 6px;
             }
             .summary { 
-              background: #f8fafc; 
-              padding: 8px 12px; 
-              border-radius: 6px; 
-              border: 1px solid #e2e8f0;
-              min-width: 270px;
+              background: #f0fbfd; 
+              padding: 10px 14px; 
+              border-radius: 8px; 
+              border: 1.5px solid #c5eef5;
+              min-width: 280px;
               text-align: right; 
             }
             .summary-item {
-              margin-bottom: 2px;
+              margin-bottom: 3px;
               display: flex;
               justify-content: space-between;
-              gap: 10px;
-              font-size: 10.5px;
+              gap: 12px;
+              font-size: 11px;
+              color: #334155;
             }
             .total { 
-              font-size: 14px; 
-              font-weight: bold; 
-              color: #2563eb; 
-              margin-top: 4px;
-              padding-top: 4px;
-              border-top: 1.5px solid #94a3b8;
+              font-size: 15px; 
+              font-weight: 800; 
+              color: #1098b0; 
+              margin-top: 6px;
+              padding-top: 6px;
+              border-top: 2px solid #1098b0;
               display: flex;
               justify-content: space-between;
             }
             .amount-words {
               font-style: italic;
-              color: #1e40af;
-              margin-top: 4px;
-              font-size: 10px;
+              color: #1098b0;
+              margin-top: 5px;
+              font-size: 10.5px;
               text-align: right;
             }
             .status-badge { 
-              padding: 2px 6px; 
-              border-radius: 3px; 
-              font-weight: bold; 
+              padding: 2px 7px; 
+              border-radius: 4px; 
+              font-weight: 700; 
               display: inline-block;
-              font-size: 10px;
+              font-size: 9.5px;
+              letter-spacing: 0.5px;
             }
-            .status-paid { background: #10b981; color: white; }
+            .status-paid { background: #1098b0; color: white; }
             .status-unpaid { background: #ef4444; color: white; }
             .status-partial { background: #f59e0b; color: white; }
             .terms-box {
-              margin-top: 6px; 
-              padding: 6px 10px; 
-              background: #f8fafc; 
-              border-radius: 6px;
-              border: 1px solid #e2e8f0;
-              font-size: 9.5px;
+              margin-top: 10px; 
+              padding: 8px 12px; 
+              background: #f0fbfd; 
+              border-radius: 8px; 
+              border: 1.5px solid #c5eef5;
+              font-size: 10px;
+              color: #334155;
             }
             .terms-box h4 {
-              margin: 0 0 2px 0;
-              color: #2563eb;
-              font-size: 10.5px;
+              margin: 0 0 3px 0;
+              color: #1098b0;
+              font-size: 11px;
+              font-weight: 700;
             }
             .signature {
               display: flex;
               justify-content: space-between;
-              margin-top: 12px;
-              font-size: 10px;
+              margin-top: 18px;
+              font-size: 10.5px;
             }
             .signature-line {
-              width: 160px;
-              border-bottom: 1px solid #333;
-              margin-top: 18px;
-              margin-bottom: 3px;
+              width: 170px;
+              border-bottom: 1.5px solid #1098b0;
+              margin-top: 24px;
+              margin-bottom: 4px;
             }
             .footer { 
-              margin-top: 8px; 
+              margin-top: 12px; 
               text-align: center; 
-              font-size: 9px; 
+              font-size: 9.5px; 
               color: #64748b;
-              border-top: 1px solid #e2e8f0;
-              padding-top: 4px;
+              border-top: 1px solid #c5eef5;
+              padding-top: 6px;
             }
           </style>
         </head>
         <body>
-          <div class="header">
-            <img src="/rv-textiles-logo.jpeg" class="company-logo" alt="RV Textiles Logo">
-            <div class="company-name">RV Textiles</div>
-            <div class="company-details">No.71, M.T.H.road (Opp padi post office), Padi, Chennai - 600 050</div>
-            <div class="company-details">Phone: 98657 09626 | Email: hiprintsolutions@gmail.com | GST: 33ABCDE1234F1Z5</div>
+          <div class="header-container">
+            <div class="header-logo-box">
+              <img src="${logoUrl}" class="company-logo" alt="V4 Sure Logo" onerror="this.style.display='none'">
+            </div>
+            <div class="header-text-box">
+              <div class="company-name">V4 Sure IT Solutions</div>
+              <div class="company-details">No.20, Satya Sai Nagar, Madhavaram, Chennai, Tamil Nadu - 600 060</div>
+              <div class="company-details">Phone: +91 9342301582 | Email: joinus@v4sureitsolution.com</div>
+            </div>
+            <div class="header-spacer"></div>
           </div>
           
           <div class="document-title">TAX INVOICE</div>
@@ -936,11 +974,11 @@ const InvoicePage = () => {
           <div class="summary-wrapper">
             <div class="summary">
               <div class="summary-item"><span><strong>Subtotal:</strong></span><span>₹${safeNumber(invoice.subtotal).toFixed(2)}</span></div>
-              ${invoice.discount > 0 ? `<div class="summary-item"><span><strong>Discount:</strong></span><span>-₹${safeNumber(invoice.discount).toFixed(2)}</span></div>` : ''}
+              ${safeNumber(invoice.discount) > 0 ? `<div class="summary-item"><span><strong>Discount:</strong></span><span>-₹${safeNumber(invoice.discount).toFixed(2)}</span></div>` : ''}
               <div class="summary-item"><span><strong>Taxable Amount:</strong></span><span>₹${(safeNumber(invoice.subtotal) - safeNumber(invoice.discount)).toFixed(2)}</span></div>
-              ${invoice.cgst_total > 0 ? `<div class="summary-item"><span><strong>CGST:</strong></span><span>₹${safeNumber(invoice.cgst_total).toFixed(2)}</span></div>` : ''}
-              ${invoice.sgst_total > 0 ? `<div class="summary-item"><span><strong>SGST:</strong></span><span>₹${safeNumber(invoice.sgst_total).toFixed(2)}</span></div>` : ''}
-              ${invoice.igst_total > 0 ? `<div class="summary-item"><span><strong>IGST:</strong></span><span>₹${safeNumber(invoice.igst_total).toFixed(2)}</span></div>` : ''}
+              ${safeNumber(invoice.cgst_total) > 0 ? `<div class="summary-item"><span><strong>CGST:</strong></span><span>₹${safeNumber(invoice.cgst_total).toFixed(2)}</span></div>` : ''}
+              ${safeNumber(invoice.sgst_total) > 0 ? `<div class="summary-item"><span><strong>SGST:</strong></span><span>₹${safeNumber(invoice.sgst_total).toFixed(2)}</span></div>` : ''}
+              ${safeNumber(invoice.igst_total) > 0 ? `<div class="summary-item"><span><strong>IGST:</strong></span><span>₹${safeNumber(invoice.igst_total).toFixed(2)}</span></div>` : ''}
               <div class="total"><span><strong>Total:</strong></span><span>₹${safeNumber(invoice.total).toFixed(2)}</span></div>
             </div>
           </div>
@@ -965,7 +1003,7 @@ const InvoicePage = () => {
           
           <div class="signature">
             <div>
-              <p><strong>For RV Textiles</strong></p>
+              <p><strong>For V4 Sure IT Solutions</strong></p>
               <div class="signature-line"></div>
               <p>Authorized Signatory</p>
             </div>
@@ -1175,6 +1213,12 @@ const InvoicePage = () => {
                         >
                           Print
                         </button>
+                        <button
+                          style={{ ...styles.deleteBtn, padding: '6px 14px', fontSize: '13px' }}
+                          onClick={() => deleteInvoice(invoice.id, invoice.invoiceNumber)}
+                        >
+                          🗑 Delete
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -1230,6 +1274,7 @@ const InvoicePage = () => {
             <div style={styles.modalContent}>
               {/* Company Header */}
               <div style={styles.viewCompanyHeader}>
+                <img src="/v4sure-logo.jpg" alt="V4 Sure Logo" style={{ maxWidth: '120px', marginBottom: '10px' }} />
                 <h3 style={{ color: '#3b82f6', margin: 0 }}>{companyDetails.name}</h3>
                 <p style={{ margin: '5px 0', color: '#94a3b8' }}>{companyDetails.address}</p>
                 <p style={{ margin: 0, color: '#94a3b8' }}>Phone: {companyDetails.phone} | Email: {companyDetails.email}</p>

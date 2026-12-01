@@ -52,7 +52,6 @@ const SupplierPage = () => {
   // Loading and error states
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
 
   // Pagination and Search States
   const [currentPage, setCurrentPage] = useState(1);
@@ -65,64 +64,26 @@ const SupplierPage = () => {
 
   // Check authentication status on mount
   useEffect(() => {
-    checkAuth();
+    fetchSuppliers();
   }, []);
-
-  // Cleanup file previews on unmount
-  useEffect(() => {
-    return () => {
-      if (filePreview) {
-        URL.revokeObjectURL(filePreview);
-      }
-    };
-  }, [filePreview]);
-
-  // Check if user is authenticated
-  const checkAuth = async () => {
-    try {
-      const response = await fetch(`${BASE_URL}/api/check-session`, {
-        credentials: 'include',
-        mode: 'cors'
-      });
-      const data = await response.json();
-      setIsAuthenticated(data.authenticated);
-      
-      if (data.authenticated) {
-        fetchSuppliers();
-      } else {
-        // Redirect to login if not authenticated
-        window.location.href = '/login';
-      }
-    } catch (err) {
-      console.error('Error checking auth:', err);
-    }
-  };
 
   // Fetch suppliers from API
   const fetchSuppliers = async () => {
     try {
       setLoading(true);
+      const token = localStorage.getItem('token');
       const response = await fetch(`${BASE_URL}/api/suppliers-with-items`, {
-        credentials: 'include',
-        mode: 'cors',
         headers: {
           'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         }
       });
       
-      if (!response.ok) {
-        if (response.status === 401) {
-          window.location.href = '/login';
-          return;
-        }
-        throw new Error('Failed to fetch suppliers');
-      }
+      if (!response.ok) throw new Error('Failed to fetch suppliers');
       
       const data = await response.json();
       if (data.success) {
         setSuppliers(data.suppliers);
-        
-        // Extract all items from suppliers
         const allItems = [];
         data.suppliers.forEach(supplier => {
           if (supplier.items && supplier.items.length > 0) {
@@ -213,8 +174,9 @@ const SupplierPage = () => {
       const response = await fetch(`${BASE_URL}/api/upload`, {
         method: 'POST',
         body: formData,
-        credentials: 'include',
-        mode: 'cors'
+        headers: {
+          ...(localStorage.getItem('token') ? { 'Authorization': `Bearer ${localStorage.getItem('token')}` } : {})
+        }
       });
       
       if (!response.ok) {
@@ -231,6 +193,14 @@ const SupplierPage = () => {
     } finally {
       setUploadingFile(false);
     }
+  };
+
+  const getAuthHeaders = () => {
+    const token = localStorage.getItem('token');
+    return {
+      'Content-Type': 'application/json',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+    };
   };
 
   // Save supplier and move to next step
@@ -251,11 +221,7 @@ const SupplierPage = () => {
 
       const response = await fetch(`${BASE_URL}/api/suppliers`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        credentials: 'include',
-        mode: 'cors',
+        headers: getAuthHeaders(),
         body: JSON.stringify(supplierData)
       });
 
@@ -326,11 +292,7 @@ const SupplierPage = () => {
 
         const response = await fetch(`${BASE_URL}/api/suppliers/${selectedSupplier.id}/items`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          credentials: 'include',
-          mode: 'cors',
+          headers: getAuthHeaders(),
           body: JSON.stringify(itemData)
         });
 
@@ -418,8 +380,7 @@ const SupplierPage = () => {
         setLoading(true);
         const response = await fetch(`${BASE_URL}/api/items/${itemId}`, {
           method: 'DELETE',
-          credentials: 'include',
-          mode: 'cors'
+          headers: getAuthHeaders()
         });
 
         if (!response.ok) {
@@ -465,8 +426,7 @@ const SupplierPage = () => {
         setLoading(true);
         const response = await fetch(`${BASE_URL}/api/suppliers/${supplierId}`, {
           method: 'DELETE',
-          credentials: 'include',
-          mode: 'cors'
+          headers: getAuthHeaders()
         });
 
         if (!response.ok) {
@@ -1085,27 +1045,12 @@ const SupplierPage = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Add keyframe animation for spinner
+  // Cleanup file previews on unmount
   useEffect(() => {
-    const style = document.createElement('style');
-    style.textContent = `
-      @keyframes spin {
-        0% { transform: rotate(0deg); }
-        100% { transform: rotate(360deg); }
-      }
-      .card:hover {
-        transform: translateY(-4px);
-        box-shadow: 0 8px 30px rgba(0,0,0,0.4);
-      }
-      button:hover {
-        transform: translateY(-2px);
-      }
-    `;
-    document.head.appendChild(style);
     return () => {
-      document.head.removeChild(style);
+      if (filePreview) URL.revokeObjectURL(filePreview);
     };
-  }, []);
+  }, [filePreview]);
 
   // Render step 1: Supplier Details in Table Format with Pagination and Search
   const renderSupplierStep = () => {
@@ -1620,9 +1565,13 @@ const SupplierPage = () => {
                   type="tel"
                   name="phone"
                   value={currentSupplier.phone}
-                  onChange={handleSupplierChange}
-                  placeholder="e.g., +91 98765 43210"
+                  onChange={(e) => {
+                    const val = e.target.value.replace(/\D/g, '').slice(0, 10);
+                    setCurrentSupplier(prev => ({ ...prev, phone: val }));
+                  }}
+                  placeholder="10-digit mobile"
                   style={styles.input}
+                  maxLength={10}
                   disabled={loading}
                 />
               </div>
