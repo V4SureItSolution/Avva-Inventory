@@ -1491,9 +1491,14 @@ const InvoicePage = () => {
                     <div style={styles.formField}>
                       <label style={styles.label}>Phone *</label>
                       <input
+                        type="tel"
+                        inputMode="numeric"
                         style={{ ...styles.input, borderColor: customerErrors.phone ? '#ef4444' : '#334155' }}
                         value={customer.phone}
-                        onChange={(e) => setCustomer({ ...customer, phone: e.target.value })}
+                        onChange={(e) => {
+                          const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 10);
+                          setCustomer({ ...customer, phone: digitsOnly });
+                        }}
                         placeholder="10 digit mobile number"
                         maxLength="10"
                       />
@@ -1897,7 +1902,7 @@ const styles = {
   },
   filterBar: {
     display: "grid",
-    gridTemplateColumns: "2fr 1fr 1fr 1fr 1fr auto",
+    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
     gap: "12px",
     marginBottom: "20px",
     padding: "16px",
@@ -1987,8 +1992,9 @@ const styles = {
     display: "flex",
     justifyContent: "center",
     alignItems: "center",
-    zIndex: 1000,
+    zIndex: 9999,
     padding: "20px",
+    boxSizing: "border-box",
   },
   modal: {
     background: "#1e293b",

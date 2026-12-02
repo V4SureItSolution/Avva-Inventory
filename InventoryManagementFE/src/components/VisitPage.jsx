@@ -45,7 +45,8 @@ import {
   MessageCircle,
   Building2,
   Store,
-  Globe
+  Globe,
+  Trash2
 } from 'lucide-react';
 
 // Crown icon component for VIP customers
@@ -75,6 +76,7 @@ const VisitBillPage = () => {
   const [message, setMessage] = useState({ type: "", text: "" });
   const [copiedBillNo, setCopiedBillNo] = useState(null);
   const [whatsappStatus, setWhatsappStatus] = useState({});
+  const [deletingBillId, setDeletingBillId] = useState(null);
   
   // Company/Shop Details from Backend
   const [companyDetails, setCompanyDetails] = useState({
@@ -524,6 +526,30 @@ const VisitBillPage = () => {
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Delete bill function
+  const handleDeleteBill = async (bill) => {
+    if (!bill?.id) return;
+    if (!window.confirm(`Are you sure you want to delete bill ${bill.billNumber}?`)) {
+      return;
+    }
+
+    setDeletingBillId(bill.id);
+    try {
+      await api.delete(`/billing/bills/${bill.id}`);
+      setBills(prev => prev.filter(b => b.id !== bill.id));
+      if (selectedBill?.id === bill.id) {
+        setShowBillModal(false);
+        setSelectedBill(null);
+      }
+      showMessage("success", `✅ Bill ${bill.billNumber} deleted successfully!`);
+    } catch (err) {
+      console.error('Error deleting bill:', err);
+      showMessage("error", `❌ ${err.response?.data?.error || 'Failed to delete bill'}`);
+    } finally {
+      setDeletingBillId(null);
     }
   };
 
@@ -1652,7 +1678,9 @@ const VisitBillPage = () => {
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
-      zIndex: 1000,
+      padding: "20px",
+      boxSizing: "border-box",
+      zIndex: 9999,
       backdropFilter: "blur(4px)",
     },
     modalContent: {
@@ -2233,6 +2261,38 @@ const VisitBillPage = () => {
                           <MessageCircle size={14} />
                         )}
                       </button>
+                      <button
+                        style={{
+                          ...styles.actionButton,
+                          backgroundColor: '#ef4444',
+                          color: 'white',
+                          marginLeft: '4px',
+                          opacity: deletingBillId === bill.id ? 0.6 : 1,
+                          cursor: deletingBillId === bill.id ? 'wait' : 'pointer',
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteBill(bill);
+                        }}
+                        title="Delete Bill"
+                        disabled={deletingBillId === bill.id}
+                        onMouseEnter={(e) => {
+                          if (deletingBillId !== bill.id) {
+                            e.currentTarget.style.backgroundColor = '#dc2626';
+                            e.currentTarget.style.transform = 'scale(1.05)';
+                          }
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.backgroundColor = '#ef4444';
+                          e.currentTarget.style.transform = 'scale(1)';
+                        }}
+                      >
+                        {deletingBillId === bill.id ? (
+                          <RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} />
+                        ) : (
+                          <Trash2 size={14} />
+                        )}
+                      </button>
                     </td>
                   </tr>
                 );
@@ -2523,6 +2583,38 @@ const VisitBillPage = () => {
                 title={!selectedBill.customerPhone ? "No phone number available" : "Share on WhatsApp"}
               >
                 <MessageCircle size={16} /> WhatsApp
+              </button>
+              <button
+                style={{
+                  ...styles.actionButton,
+                  backgroundColor: '#ef4444',
+                  color: 'white',
+                  padding: '12px 20px',
+                  flex: 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  borderRadius: '6px',
+                  fontSize: '14px',
+                  fontWeight: '500',
+                  opacity: deletingBillId === selectedBill.id ? 0.6 : 1,
+                  cursor: deletingBillId === selectedBill.id ? 'wait' : 'pointer',
+                }}
+                onClick={() => handleDeleteBill(selectedBill)}
+                disabled={deletingBillId === selectedBill.id}
+                onMouseEnter={(e) => {
+                  if (deletingBillId !== selectedBill.id) {
+                    e.currentTarget.style.backgroundColor = '#dc2626';
+                    e.currentTarget.style.transform = 'scale(1.02)';
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.backgroundColor = '#ef4444';
+                  e.currentTarget.style.transform = 'scale(1)';
+                }}
+              >
+                <Trash2 size={16} /> {deletingBillId === selectedBill.id ? 'Deleting...' : 'Delete'}
               </button>
               <button
                 style={{...styles.actionButton, backgroundColor: '#374151', color: 'white', padding: '12px 20px', flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', borderRadius: '6px', fontSize: '14px', fontWeight: '500'}}

@@ -947,7 +947,9 @@ export default function ItemsPage() {
       display: 'flex',
       justifyContent: 'center',
       alignItems: 'center',
-      zIndex: 1000,
+      padding: '20px',
+      boxSizing: 'border-box',
+      zIndex: 9999,
     },
     content: {
       backgroundColor: '#1f2937',
@@ -955,8 +957,9 @@ export default function ItemsPage() {
       borderRadius: '8px',
       width: '90%',
       maxWidth: '600px',
-      maxHeight: '80vh',
+      maxHeight: '90vh',
       overflow: 'auto',
+      boxSizing: 'border-box',
       border: '1px solid #374151',
     },
     largeContent: {
@@ -965,8 +968,9 @@ export default function ItemsPage() {
       borderRadius: '8px',
       width: '90%',
       maxWidth: '900px',
-      maxHeight: '80vh',
+      maxHeight: '90vh',
       overflow: 'auto',
+      boxSizing: 'border-box',
       border: '1px solid #374151',
     },
     modalHeader: {
@@ -1006,6 +1010,7 @@ export default function ItemsPage() {
       color: '#fff',
       borderRadius: '4px',
       fontSize: '14px',
+      boxSizing: 'border-box',
     },
     readOnlyField: {
       padding: '10px',
@@ -1126,9 +1131,10 @@ export default function ItemsPage() {
   // ================= DARK STYLES =================
   const styles = {
     container: {
-      padding: "60px",
+      padding: "24px",
       backgroundColor: "#111827",
       minHeight: "100vh",
+      boxSizing: "border-box",
       color: "#f9fafb",
       fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
     },
@@ -1136,6 +1142,8 @@ export default function ItemsPage() {
       display: "flex",
       justifyContent: "space-between",
       alignItems: "center",
+      flexWrap: "wrap",
+      gap: "12px",
       marginBottom: "25px",
     },
     headerTitle: {
@@ -1220,6 +1228,7 @@ export default function ItemsPage() {
       color: "#fff",
       borderRadius: "6px",
       fontSize: "14px",
+      boxSizing: "border-box",
     },
     tableContainer: {
       overflowX: "auto",

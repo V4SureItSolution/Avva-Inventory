@@ -361,7 +361,7 @@ const DiscountPage = () => {
       background: 'linear-gradient(145deg, #1e293b, #0f172a)',
       borderRadius: '16px',
       border: '1px solid #334155',
-      overflow: 'hidden',
+      overflowX: 'auto',
       boxShadow: '0 10px 30px rgba(0, 0, 0, 0.3)',
     },
     table: {

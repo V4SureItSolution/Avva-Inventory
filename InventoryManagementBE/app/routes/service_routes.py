@@ -694,3 +694,25 @@ def get_service_bill_by_number(bill_number):
     except Exception as e:
         logger.error(f"Error fetching service bill by number: {str(e)}")
         return jsonify({'error': 'Failed to fetch service bill'}), 500
+
+
+@service_bp.route('/service-bills/<int:bill_id>', methods=['DELETE'])
+def delete_service_bill(bill_id):
+    """Delete a service bill and its associated items/payments"""
+    try:
+        bill = Bill.query.get(bill_id)
+        if not bill:
+            return jsonify({'error': 'Service bill not found'}), 404
+
+        from app.routes.billing_routes import _delete_bill_record
+        _delete_bill_record(bill)
+        db.session.commit()
+
+        return jsonify({
+            'success': True,
+            'message': 'Service bill deleted successfully'
+        }), 200
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error deleting service bill: {str(e)}")
+        return jsonify({'error': 'Failed to delete service bill'}), 500

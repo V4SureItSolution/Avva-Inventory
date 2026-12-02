@@ -68,8 +68,10 @@ const Sidebar = ({ isOpen }) => {
 
   const styles = {
     sidebar: {
-      width: isOpen ? "230px" : "60px",
+      width: isOpen ? "230px" : "70px",
       height: `calc(100vh - ${HEADER_HEIGHT})`,
+      boxSizing: "border-box",
+      zIndex: 1500,
       background: "linear-gradient(180deg, #111827, #0f172a)",
       color: "#fff",
       padding: "20px 8px",

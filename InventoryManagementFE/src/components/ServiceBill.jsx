@@ -76,13 +76,16 @@ const ServiceBill = () => {
   ];
 
   
-  const shopDetails = {
+  // Shop details (matching Create Bill; overridden by selected company if available)
+  const defaultShopDetails = {
     name: 'Avva Inventory',
-    phone: '+91 93423 01582',
-    address: 'No.71, M.T.H.road (Opp padi post office), Padi',
-    city: 'Chennai - 600 050',
-    gst: '33ABCDE1234F1Z5'
+    address: 'No.20, Satya Sai Nagar',
+    city: ' Madhavaram, Chennai, Tamil Nadu 600060',
+    phone: '',
+    gst: '',
   };
+
+  const [shopDetails, setShopDetails] = useState(defaultShopDetails);
 
   // Refs
   const billPaperRef = useRef(null);
@@ -94,68 +97,72 @@ const ServiceBill = () => {
   const baseStyles = {
     container: {
       display: 'grid',
-      gridTemplateColumns: '1fr 350px',
-      gap: '20px',
-      padding: '20px',
+      gridTemplateColumns: '1fr 380px',
+      gap: '24px',
+      padding: '24px 20px',
       minHeight: '100vh',
-      background: '#f0f0f0',
-      fontFamily: "'Courier New', monospace",
+      background: 'transparent',
+      fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
     },
     productPanel: {
-      background: 'white',
-      padding: '20px',
-      borderRadius: '10px',
-      boxShadow: '0 2px 10px rgba(0,0,0,0.1)',
+      background: 'linear-gradient(145deg, #1e293b, #0f172a)',
+      padding: '24px',
+      borderRadius: '16px',
+      border: '1px solid rgba(255, 255, 255, 0.08)',
+      boxShadow: '0 20px 50px rgba(0, 0, 0, 0.4)',
       overflow: 'auto',
-      maxHeight: 'calc(100vh - 40px)',
+      maxHeight: 'calc(100vh - 95px)',
     },
     productPanelTitle: {
       marginBottom: '20px',
-      color: '#333',
-      borderBottom: '2px solid #333',
-      paddingBottom: '10px',
-      fontSize: '24px',
+      color: '#f8fafc',
+      borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+      paddingBottom: '12px',
+      fontSize: '22px',
+      fontWeight: '700',
+      letterSpacing: '0.5px',
     },
     alert: {
-      padding: '12px',
-      borderRadius: '5px',
-      marginBottom: '20px',
-      fontWeight: 'bold',
-    },
-    alertError: {
-      background: '#f8d7da',
-      color: '#721c24',
-      border: '1px solid #f5c6cb',
-    },
-    alertSuccess: {
-      background: '#d4edda',
-      color: '#155724',
-      border: '1px solid #c3e6cb',
-    },
-    alertWarning: {
-      background: '#fff3cd',
-      color: '#856404',
-      border: '1px solid #ffeeba',
-    },
-    manualEntrySection: {
-      background: '#f8f9fa',
-      padding: '20px',
+      padding: '12px 16px',
       borderRadius: '8px',
       marginBottom: '20px',
-      border: '1px solid #e9ecef',
+      fontWeight: '600',
+      fontSize: '13px',
+    },
+    alertError: {
+      background: 'linear-gradient(135deg, #ef4444, #dc2626)',
+      color: '#ffffff',
+      border: '1px solid rgba(255, 255, 255, 0.2)',
+    },
+    alertSuccess: {
+      background: 'linear-gradient(135deg, #10b981, #059669)',
+      color: '#ffffff',
+      border: '1px solid rgba(255, 255, 255, 0.2)',
+    },
+    alertWarning: {
+      background: 'rgba(245, 158, 11, 0.15)',
+      color: '#fbbf24',
+      border: '1px solid rgba(245, 158, 11, 0.35)',
+    },
+    manualEntrySection: {
+      background: 'rgba(15, 23, 42, 0.7)',
+      padding: '20px',
+      borderRadius: '12px',
+      marginBottom: '20px',
+      border: '1px solid rgba(99, 102, 241, 0.2)',
     },
     manualEntryTitle: {
       marginBottom: '15px',
-      color: '#333',
-      borderBottom: '1px solid #ddd',
-      paddingBottom: '8px',
-      fontSize: '18px',
-      fontWeight: 'bold',
+      color: '#f8fafc',
+      borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+      paddingBottom: '10px',
+      fontSize: '16px',
+      fontWeight: '700',
     },
     formGrid: {
       display: 'grid',
       gridTemplateColumns: 'repeat(2, 1fr)',
-      gap: '10px',
+      gap: '12px',
       marginBottom: '15px',
     },
     formGroup: {
@@ -163,71 +170,87 @@ const ServiceBill = () => {
     },
     formLabel: {
       display: 'block',
-      marginBottom: '5px',
-      fontWeight: 'bold',
-      color: '#333',
+      marginBottom: '6px',
+      fontWeight: '700',
+      color: '#94a3b8',
       fontSize: '12px',
+      letterSpacing: '0.5px',
+      textTransform: 'uppercase',
     },
     formInput: {
       width: '100%',
-      padding: '8px 10px',
-      border: '2px solid #ddd',
-      borderRadius: '5px',
+      padding: '10px 12px',
+      background: '#0f172a',
+      color: '#f8fafc',
+      border: '1.5px solid #334155',
+      borderRadius: '8px',
       fontSize: '14px',
-      fontFamily: "'Courier New', monospace",
+      fontFamily: "'Inter', sans-serif",
       outline: 'none',
+      boxSizing: 'border-box',
     },
     formInputError: {
-      border: '2px solid #dc3545',
+      border: '1.5px solid #ef4444',
     },
     formTextarea: {
       width: '100%',
-      padding: '8px 10px',
-      border: '2px solid #ddd',
-      borderRadius: '5px',
+      padding: '10px 12px',
+      background: '#0f172a',
+      color: '#f8fafc',
+      border: '1.5px solid #334155',
+      borderRadius: '8px',
       fontSize: '14px',
-      fontFamily: "'Courier New', monospace",
+      fontFamily: "'Inter', sans-serif",
       resize: 'vertical',
       minHeight: '60px',
+      outline: 'none',
+      boxSizing: 'border-box',
     },
     formSelect: {
       width: '100%',
-      padding: '8px 10px',
-      border: '2px solid #ddd',
-      borderRadius: '5px',
+      padding: '10px 12px',
+      background: '#0f172a',
+      color: '#f8fafc',
+      border: '1.5px solid #334155',
+      borderRadius: '8px',
       fontSize: '14px',
-      fontFamily: "'Courier New', monospace",
-      background: 'white',
+      fontFamily: "'Inter', sans-serif",
+      outline: 'none',
+      boxSizing: 'border-box',
     },
     addButton: {
-      background: '#28a745',
+      background: 'linear-gradient(135deg, #10b981, #059669)',
       color: 'white',
       border: 'none',
-      padding: '10px 20px',
-      borderRadius: '5px',
+      padding: '12px 20px',
+      borderRadius: '8px',
       fontSize: '14px',
-      fontWeight: 'bold',
+      fontWeight: '700',
       cursor: 'pointer',
       width: '100%',
       marginTop: '10px',
+      boxShadow: '0 4px 14px rgba(16, 185, 129, 0.35)',
     },
     selectedProducts: {
-      marginTop: '20px',
+      marginTop: '24px',
     },
     selectedProductsTitle: {
-      marginBottom: '15px',
-      color: '#333',
-      borderBottom: '1px solid #ddd',
-      paddingBottom: '8px',
-      fontSize: '18px',
+      marginBottom: '16px',
+      color: '#f8fafc',
+      borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+      paddingBottom: '10px',
+      fontSize: '16px',
+      fontWeight: '700',
     },
     noItems: {
       textAlign: 'center',
-      color: '#999',
-      padding: '30px',
-      fontStyle: 'italic',
-      background: '#f8f9fa',
-      borderRadius: '5px',
+      color: '#64748b',
+      padding: '36px 20px',
+      fontStyle: 'normal',
+      fontSize: '14px',
+      background: 'rgba(15, 23, 42, 0.5)',
+      border: '1px dashed #334155',
+      borderRadius: '12px',
     },
     selectedItemsList: {
       maxHeight: '400px',
@@ -237,67 +260,74 @@ const ServiceBill = () => {
       display: 'grid',
       gridTemplateColumns: '2fr 1fr 80px 100px 40px',
       gap: '10px',
-      padding: '12px',
-      background: '#f8f9fa',
-      marginBottom: '8px',
-      borderRadius: '5px',
+      padding: '12px 14px',
+      background: '#0f172a',
+      marginBottom: '10px',
+      borderRadius: '10px',
       alignItems: 'center',
-      border: '1px solid #e9ecef',
+      border: '1px solid #334155',
     },
     itemInfo: {
       display: 'flex',
       flexDirection: 'column',
     },
     itemName: {
-      fontWeight: 'bold',
-      color: '#333',
+      fontWeight: '600',
+      color: '#f8fafc',
+      fontSize: '14px',
     },
     itemCategory: {
-      fontSize: '10px',
-      color: '#17a2b8',
+      fontSize: '11px',
+      color: '#38bdf8',
     },
     itemDescription: {
-      fontSize: '9px',
-      color: '#666',
+      fontSize: '11px',
+      color: '#94a3b8',
       fontStyle: 'italic',
     },
     itemGSTRate: {
-      fontSize: '8px',
-      color: '#dc3545',
+      fontSize: '10px',
+      color: '#f87171',
     },
     itemPrice: {
-      fontWeight: 'bold',
-      color: '#17a2b8',
+      fontWeight: '600',
+      color: '#cbd5e1',
+      fontSize: '13px',
     },
     itemTotal: {
-      fontWeight: 'bold',
-      color: '#17a2b8',
+      fontWeight: '700',
+      color: '#34d399',
+      fontSize: '14px',
     },
     itemQuantity: {
       width: '70px',
-      padding: '5px',
-      border: '1px solid #ddd',
-      borderRadius: '3px',
+      padding: '6px',
+      background: '#1e293b',
+      color: '#f8fafc',
+      border: '1px solid #334155',
+      borderRadius: '6px',
       textAlign: 'center',
-      fontFamily: "'Courier New', monospace",
+      fontFamily: "'Inter', sans-serif",
+      fontWeight: '600',
     },
     removeBtn: {
-      background: '#dc3545',
+      background: 'linear-gradient(135deg, #ef4444, #dc2626)',
       color: 'white',
       border: 'none',
-      width: '30px',
-      height: '30px',
+      width: '32px',
+      height: '32px',
       borderRadius: '50%',
       cursor: 'pointer',
       fontSize: '18px',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
+      boxShadow: '0 2px 8px rgba(239, 68, 68, 0.4)',
     },
     billPanel: {
-      background: 'white',
-      borderRadius: '10px',
-      boxShadow: '0 2px 10px rgba(0,0,0,0.1)',
+      background: '#ffffff',
+      borderRadius: '14px',
+      boxShadow: '0 20px 50px rgba(0, 0, 0, 0.35)',
       position: 'sticky',
       top: '80px',
       height: 'fit-content',
@@ -305,78 +335,91 @@ const ServiceBill = () => {
       overflow: 'auto',
     },
     billContainer: {
-      padding: '15px',
+      padding: '16px',
     },
     billPaper: {
-      background: 'white',
-      padding: '15px 12px',
-      border: '1px solid #ccc',
-      boxShadow: '0 0 10px rgba(0,0,0,0.1)',
+      background: '#ffffff',
+      padding: '18px 16px',
+      border: '1px solid #e2e8f0',
+      boxShadow: '0 4px 20px rgba(15, 23, 42, 0.08)',
       position: 'relative',
       marginBottom: '15px',
-      borderRadius: '3px',
-      width: '280px',
+      borderRadius: '10px',
+      width: '100%',
+      maxWidth: '348px',
       margin: '0 auto',
-      fontFamily: "'Courier New', monospace",
+      boxSizing: 'border-box',
+      fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
       fontSize: '11px',
-      lineHeight: '1.3',
+      lineHeight: '1.45',
+      color: '#1e293b',
+      fontVariantNumeric: 'tabular-nums',
     },
     billHeader: {
       textAlign: 'center',
       marginBottom: '12px',
-      paddingBottom: '8px',
-      borderBottom: '1px dashed #333',
+      paddingBottom: '10px',
+      borderBottom: '2px solid #0f172a',
     },
     billHeaderH1: {
-      fontSize: '16px',
-      letterSpacing: '1px',
+      fontSize: '17px',
+      letterSpacing: '0.6px',
       marginBottom: '3px',
-      color: '#333',
-      fontWeight: 'bold',
+      color: '#0f172a',
+      fontWeight: '800',
+      textTransform: 'uppercase',
     },
     billHeaderP: {
-      fontSize: '9px',
-      color: '#666',
+      fontSize: '10px',
+      color: '#64748b',
       margin: '1px 0',
-      lineHeight: '1.2',
+      lineHeight: '1.35',
     },
     billInfo: {
       margin: '10px 0',
-      padding: '6px 0',
-      borderTop: '1px dashed #333',
-      borderBottom: '1px dashed #333',
+      padding: '8px 10px',
+      background: '#f8fafc',
+      borderRadius: '6px',
+      border: '1px solid #e2e8f0',
     },
     billInfoRow: {
       display: 'flex',
       justifyContent: 'space-between',
-      marginBottom: '2px',
-      fontSize: '10px',
+      alignItems: 'center',
+      marginBottom: '3px',
+      fontSize: '10.5px',
+      color: '#475569',
     },
     billNumber: {
-      fontWeight: 'bold',
-      color: '#17a2b8',
+      fontWeight: '700',
+      color: '#0f172a',
+      letterSpacing: '0.3px',
     },
     customerSection: {
       margin: '10px 0',
-      padding: '8px',
-      background: '#f9f9f9',
-      borderRadius: '2px',
-      border: '1px solid #e9ecef',
+      padding: '10px',
+      background: '#f8fafc',
+      borderRadius: '6px',
+      border: '1px solid #e2e8f0',
     },
     customerRow: {
       display: 'flex',
       justifyContent: 'space-between',
+      alignItems: 'flex-start',
+      gap: '8px',
       marginBottom: '4px',
       fontSize: '10px',
     },
     customerLabel: {
       fontWeight: 'bold',
-      color: '#555',
+      color: '#475569',
+      flexShrink: 0,
     },
     customerValue: {
-      color: '#333',
-      maxWidth: '180px',
+      color: '#0f172a',
+      maxWidth: '185px',
       textAlign: 'right',
+      wordBreak: 'break-word',
     },
     customerTypeBadge: {
       padding: '2px 6px',
@@ -395,87 +438,105 @@ const ServiceBill = () => {
     },
     customerInput: {
       width: '100%',
-      padding: '4px 6px',
-      marginBottom: '4px',
-      border: '1px solid #ddd',
-      borderRadius: '2px',
-      fontFamily: "'Courier New', monospace",
-      fontSize: '10px',
+      padding: '6px 8px',
+      marginBottom: '6px',
+      border: '1px solid #cbd5e1',
+      borderRadius: '5px',
+      fontFamily: "'Inter', sans-serif",
+      fontSize: '11px',
+      color: '#0f172a',
+      background: '#ffffff',
+      boxSizing: 'border-box',
     },
     customerTypeSelect: {
       width: '100%',
-      padding: '4px',
-      marginBottom: '4px',
-      border: '1px solid #ddd',
-      borderRadius: '2px',
-      fontFamily: "'Courier New', monospace",
-      fontSize: '10px',
+      padding: '6px 8px',
+      marginBottom: '6px',
+      border: '1px solid #cbd5e1',
+      borderRadius: '5px',
+      fontFamily: "'Inter', sans-serif",
+      fontSize: '11px',
+      color: '#0f172a',
+      background: '#ffffff',
+      boxSizing: 'border-box',
     },
     billItems: {
-      margin: '10px 0',
+      margin: '12px 0',
     },
     billItemsHeader: {
       display: 'grid',
-      gridTemplateColumns: '2fr 1fr 1fr 1.5fr',
-      fontWeight: 'bold',
-      padding: '4px 0',
-      borderBottom: '1px solid #333',
+      gridTemplateColumns: '2fr 1fr 0.6fr 1.2fr',
+      gap: '4px',
+      fontWeight: '700',
+      padding: '7px 8px',
+      borderRadius: '5px 5px 0 0',
       fontSize: '10px',
-      background: '#f0f0f0',
-      paddingLeft: '2px',
+      textTransform: 'uppercase',
+      letterSpacing: '0.4px',
+      background: '#0f172a',
+      color: '#ffffff',
+      alignItems: 'center',
     },
     billItem: {
       display: 'grid',
-      gridTemplateColumns: '2fr 1fr 1fr 1.5fr',
-      padding: '3px 0',
-      borderBottom: '1px dotted #ccc',
-      fontSize: '9px',
-      paddingLeft: '2px',
+      gridTemplateColumns: '2fr 1fr 0.6fr 1.2fr',
+      gap: '4px',
+      padding: '7px 8px',
+      borderBottom: '1px solid #e2e8f0',
+      fontSize: '10.5px',
+      alignItems: 'center',
     },
     billItemEmpty: {
       textAlign: 'center',
-      color: '#999',
-      padding: '10px',
+      color: '#94a3b8',
+      padding: '14px',
       fontStyle: 'italic',
-      fontSize: '10px',
+      fontSize: '10.5px',
     },
     billItemName: {
       display: 'flex',
       flexDirection: 'column',
     },
     billItemSmall: {
-      fontSize: '7px',
-      color: '#666',
+      fontSize: '9px',
+      color: '#64748b',
+      marginTop: '1px',
     },
     billItemGST: {
-      fontSize: '6px',
-      color: '#dc3545',
+      fontSize: '9px',
+      color: '#dc2626',
+      marginTop: '1px',
     },
     billSummary: {
-      margin: '10px 0',
-      padding: '8px 0',
-      borderTop: '1px solid #333',
+      margin: '12px 0',
+      padding: '8px 0 0 0',
+      borderTop: '1.5px solid #cbd5e1',
     },
     summaryRow: {
       display: 'flex',
       justifyContent: 'space-between',
-      marginBottom: '3px',
-      fontSize: '10px',
+      alignItems: 'center',
+      padding: '3px 8px',
+      fontSize: '11px',
+      color: '#334155',
     },
     summaryRowTotal: {
-      fontWeight: 'bold',
-      fontSize: '12px',
-      borderTop: '1px dashed #333',
-      paddingTop: '6px',
+      fontWeight: '800',
+      fontSize: '13px',
+      background: '#f1f5f9',
+      borderTop: '2px solid #0f172a',
+      borderBottom: '2px solid #0f172a',
+      padding: '8px',
       marginTop: '6px',
-      color: '#333',
+      color: '#0f172a',
+      borderRadius: '3px',
     },
     discountSection: {
-      margin: '8px 0',
-      padding: '6px',
-      background: '#f0f7ff',
-      borderRadius: '3px',
-      border: '1px solid #b8daff',
+      margin: '10px 0',
+      padding: '8px 10px',
+      background: '#f8fafc',
+      borderRadius: '6px',
+      border: '1px solid #e2e8f0',
     },
     discountHeader: {
       display: 'flex',
@@ -485,115 +546,124 @@ const ServiceBill = () => {
       cursor: 'pointer',
     },
     discountTitle: {
-      fontWeight: 'bold',
-      color: '#004085',
+      fontWeight: '700',
+      color: '#0f172a',
       fontSize: '11px',
     },
     discountToggle: {
-      color: '#007bff',
-      fontSize: '12px',
+      color: '#475569',
+      fontSize: '11px',
     },
     discountControls: {
       display: 'grid',
       gridTemplateColumns: '1fr 1fr',
-      gap: '5px',
-      marginTop: '5px',
+      gap: '6px',
+      marginTop: '6px',
     },
     discountInput: {
-      padding: '4px',
-      border: '1px solid #ddd',
-      borderRadius: '3px',
-      fontFamily: "'Courier New', monospace",
-      fontSize: '10px',
+      padding: '5px 7px',
+      border: '1px solid #cbd5e1',
+      borderRadius: '4px',
+      fontFamily: "'Inter', sans-serif",
+      fontSize: '10.5px',
       width: '100%',
+      boxSizing: 'border-box',
     },
     discountTypeSelect: {
-      padding: '4px',
-      border: '1px solid #ddd',
-      borderRadius: '3px',
-      fontFamily: "'Courier New', monospace",
-      fontSize: '10px',
+      padding: '5px 7px',
+      border: '1px solid #cbd5e1',
+      borderRadius: '4px',
+      fontFamily: "'Inter', sans-serif",
+      fontSize: '10.5px',
       width: '100%',
+      boxSizing: 'border-box',
     },
     discountAmount: {
-      fontSize: '10px',
-      color: '#28a745',
-      fontWeight: 'bold',
-      marginTop: '3px',
+      fontSize: '10.5px',
+      color: '#059669',
+      fontWeight: '700',
+      marginTop: '4px',
     },
     summaryInput: {
       width: '50px',
       padding: '2px',
-      border: '1px solid #ddd',
-      borderRadius: '2px',
+      border: '1px solid #cbd5e1',
+      borderRadius: '3px',
       textAlign: 'right',
-      fontFamily: "'Courier New', monospace",
-      fontSize: '9px',
+      fontFamily: "'Inter', sans-serif",
+      fontSize: '10px',
       marginLeft: '3px',
     },
     paymentSection: {
-      margin: '10px 0',
-      padding: '8px',
-      background: '#f0f0f0',
-      borderRadius: '2px',
-      border: '1px solid #ddd',
-      fontSize: '10px',
+      margin: '12px 0',
+      padding: '10px',
+      background: '#f8fafc',
+      borderRadius: '6px',
+      border: '1px solid #e2e8f0',
+      fontSize: '10.5px',
+      color: '#334155',
     },
     paymentRow: {
       display: 'flex',
       justifyContent: 'space-between',
-      marginBottom: '4px',
+      marginBottom: '6px',
       alignItems: 'center',
     },
     paymentSelect: {
-      padding: '4px',
-      width: '100px',
-      border: '1px solid #ddd',
-      borderRadius: '2px',
-      fontFamily: "'Courier New', monospace",
-      fontSize: '9px',
+      padding: '4px 6px',
+      width: '110px',
+      border: '1px solid #cbd5e1',
+      borderRadius: '4px',
+      fontFamily: "'Inter', sans-serif",
+      fontSize: '10.5px',
+      background: '#ffffff',
+      color: '#0f172a',
     },
     paymentInput: {
-      width: '80px',
-      padding: '3px',
-      border: '1px solid #ddd',
-      borderRadius: '2px',
+      width: '86px',
+      padding: '4px 6px',
+      border: '1px solid #cbd5e1',
+      borderRadius: '4px',
       textAlign: 'right',
-      fontFamily: "'Courier New', monospace",
-      fontSize: '9px',
+      fontFamily: "'Inter', sans-serif",
+      fontSize: '10.5px',
+      background: '#ffffff',
+      color: '#0f172a',
     },
     paymentDetails: {
       marginTop: '8px',
-      padding: '6px',
-      background: 'white',
-      borderRadius: '2px',
-      border: '1px solid #ccc',
+      marginBottom: '8px',
+      padding: '8px',
+      background: '#ffffff',
+      borderRadius: '5px',
+      border: '1px solid #e2e8f0',
     },
     paymentDetailsInput: {
       width: '100%',
-      padding: '4px',
-      marginBottom: '4px',
-      border: '1px solid #ddd',
-      borderRadius: '2px',
-      fontFamily: "'Courier New', monospace",
-      fontSize: '9px',
+      padding: '5px 7px',
+      marginBottom: '5px',
+      border: '1px solid #cbd5e1',
+      borderRadius: '4px',
+      fontFamily: "'Inter', sans-serif",
+      fontSize: '10px',
+      boxSizing: 'border-box',
     },
     billFooter: {
       textAlign: 'center',
-      marginTop: '15px',
+      marginTop: '14px',
       paddingTop: '10px',
-      borderTop: '1px dashed #333',
-      fontSize: '8px',
+      borderTop: '1px dashed #cbd5e1',
+      fontSize: '9.5px',
     },
     billFooterP: {
       marginBottom: '2px',
-      color: '#666',
+      color: '#64748b',
     },
     actionButtons: {
       display: 'grid',
       gridTemplateColumns: 'repeat(2, 1fr)',
       gap: '8px',
-      marginTop: '15px',
+      marginTop: '12px',
     },
     whatsappButton: {
       display: 'flex',
@@ -605,24 +675,24 @@ const ServiceBill = () => {
       background: '#25D366',
       color: 'white',
       border: 'none',
-      borderRadius: '5px',
+      borderRadius: '8px',
       fontWeight: 'bold',
       cursor: 'pointer',
-      fontSize: '14px',
+      fontSize: '13.5px',
       width: '100%',
     },
     btn: {
       padding: '10px',
       border: 'none',
-      borderRadius: '3px',
-      fontWeight: 'bold',
+      borderRadius: '6px',
+      fontWeight: '600',
       cursor: 'pointer',
       fontSize: '12px',
-      fontFamily: "'Courier New', monospace",
+      fontFamily: "'Inter', sans-serif",
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: '3px',
+      gap: '4px',
     },
     btnDisabled: {
       opacity: 0.5,
@@ -695,6 +765,28 @@ const ServiceBill = () => {
 
   // Initialize and restore draft service bill on mount
   useEffect(() => {
+    const loadCompanyDetails = async () => {
+      try {
+        const listRes = await api.get('/companies/list');
+        if (listRes.data && listRes.data.length > 0) {
+          const detailRes = await api.get(`/companies/${listRes.data[0].id}`);
+          if (detailRes.data) {
+            const company = detailRes.data;
+            setShopDetails({
+              name: company.name || defaultShopDetails.name,
+              address: company.address || defaultShopDetails.address,
+              city: company.city || defaultShopDetails.city,
+              phone: company.phone || '',
+              gst: company.gst_number || '',
+            });
+          }
+        }
+      } catch (err) {
+        console.error('Error fetching company details:', err);
+      }
+    };
+
+    loadCompanyDetails();
     generateBillNumber();
     updateDateTime();
 
@@ -1516,8 +1608,8 @@ const ServiceBill = () => {
               <h1>${shopDetails.name}</h1>
               <p>${shopDetails.address}</p>
               <p>${shopDetails.city}</p>
-              <p>Ph: ${shopDetails.phone}</p>
-              <p>GST: ${shopDetails.gst}</p>
+              ${shopDetails.phone ? `<p>Ph: ${shopDetails.phone}</p>` : ''}
+              ${shopDetails.gst ? `<p>GST: ${shopDetails.gst}</p>` : ''}
               <p><span class="bill-type">SERVICE BILL</span></p>
             </div>
             
@@ -1650,7 +1742,7 @@ const ServiceBill = () => {
             
             <div class="bill-footer">
               <p>Thank you for using our services!</p>
-              <p>For service queries, call ${shopDetails.phone}</p>
+              ${shopDetails.phone ? `<p>For service queries, call ${shopDetails.phone}</p>` : ''}
               <p>** Computer generated service bill **</p>
             </div>
           </div>
@@ -1734,7 +1826,7 @@ const ServiceBill = () => {
                 .bill-summary { border-top: 1px solid #000; }
                 .bill-footer { border-top: 1px dashed #000; }
                 input, select, button { display: none !important; }
-                .payment-section { display: none !important; }
+                .no-print, .payment-section, .discount-section { display: none !important; }
                 @page { size: 80mm auto; margin: 0; }
               </style>
             </head>
@@ -1791,7 +1883,7 @@ const ServiceBill = () => {
     let message = `*Avva Inventory - SERVICE BILL*\n`;
     message += `${shopDetails.address}\n`;
     message += `${shopDetails.city}\n`;
-    message += `Ph: ${shopDetails.phone}\n`;
+    if (shopDetails.phone) message += `Ph: ${shopDetails.phone}\n`;
     message += `Bill No: ${billNumber}\n`;
     message += `Date: ${currentDate} ${currentTime}\n`;
     message += `Customer: ${customerName}\n`;
@@ -1815,8 +1907,8 @@ const ServiceBill = () => {
     message += `Status: ${paymentStatus.toUpperCase()}\n`;
     if (due > 0) message += `Due: ₹${due.toFixed(2)}\n`;
     message += `================\n`;
-    message += `Thank you for choosing Avva Inventory!\n`;
-    message += `For service support, call ${shopDetails.phone}`;
+    message += `Thank you for choosing Avva Inventory!`;
+    if (shopDetails.phone) message += `\nFor service support, call ${shopDetails.phone}`;
 
     const encodedMessage = encodeURIComponent(message);
     window.open(`https://wa.me/${whatsappNumber}?text=${encodedMessage}`, '_blank');
@@ -1932,8 +2024,9 @@ const ServiceBill = () => {
       fontSize: '10px',
     },
     zeroQuantity: {
-      opacity: 0.5,
-      background: '#fff3cd',
+      opacity: 0.65,
+      background: 'rgba(245, 158, 11, 0.12)',
+      border: '1px solid rgba(245, 158, 11, 0.35)',
     }
   };
 
@@ -2036,13 +2129,13 @@ const ServiceBill = () => {
           <button
             style={baseStyles.addButton}
             onClick={addManualService}
-            onMouseEnter={(e) => e.currentTarget.style.background = '#218838'}
-            onMouseLeave={(e) => e.currentTarget.style.background = '#28a745'}
+            onMouseEnter={(e) => e.currentTarget.style.background = 'linear-gradient(135deg, #059669, #047857)'}
+            onMouseLeave={(e) => e.currentTarget.style.background = 'linear-gradient(135deg, #10b981, #059669)'}
           >
             ➕ Add Service to Bill
           </button>
           
-          <p style={{fontSize: '11px', color: '#666', marginTop: '10px', textAlign: 'center'}}>
+          <p style={{fontSize: '12px', color: '#94a3b8', marginTop: '10px', textAlign: 'center'}}>
             Press Enter to quickly add service
           </p>
         </div>
@@ -2078,7 +2171,7 @@ const ServiceBill = () => {
                       <span style={baseStyles.itemGSTRate}>GST: {service.gstRate}%</span>
                     )}
                     {service.quantity === 0 && (
-                      <span style={{fontSize: '9px', color: '#856404'}}>(Zero quantity)</span>
+                      <span style={{fontSize: '10px', color: '#fbbf24'}}>(Zero quantity)</span>
                     )}
                   </div>
                   <div style={baseStyles.itemPrice}>₹{service.price.toFixed(2)}</div>
@@ -2093,8 +2186,8 @@ const ServiceBill = () => {
                   <button
                     style={baseStyles.removeBtn}
                     onClick={() => removeService(service.id)}
-                    onMouseEnter={(e) => e.currentTarget.style.background = '#c82333'}
-                    onMouseLeave={(e) => e.currentTarget.style.background = '#dc3545'}
+                    onMouseEnter={(e) => e.currentTarget.style.background = 'linear-gradient(135deg, #dc2626, #b91c1c)'}
+                    onMouseLeave={(e) => e.currentTarget.style.background = 'linear-gradient(135deg, #ef4444, #dc2626)'}
                     title="Remove completely"
                   >
                     ×
@@ -2104,7 +2197,7 @@ const ServiceBill = () => {
             )}
           </div>
           {manualServices.length > 0 && (
-            <p style={{fontSize: '11px', color: '#666', marginTop: '10px', textAlign: 'center'}}>
+            <p style={{fontSize: '12px', color: '#94a3b8', marginTop: '10px', textAlign: 'center'}}>
               💡 Set quantity to 0 to keep service in list (will not be billed)
             </p>
           )}
@@ -2127,19 +2220,19 @@ const ServiceBill = () => {
             id="billPaper" 
             ref={billPaperRef}
           >
-            <div className="bill-header">
-              <img src="/avva-logo.jpeg" alt="Avva Inventory Logo" style={{ maxWidth: '100px', marginBottom: '5px', display: 'block', marginLeft: 'auto', marginRight: 'auto' }} />
+            <div className="bill-header" style={baseStyles.billHeader}>
+              <img src="/avva-logo.jpeg" alt="Avva Inventory Logo" style={{ maxWidth: '88px', marginBottom: '6px', display: 'block', marginLeft: 'auto', marginRight: 'auto', borderRadius: '4px' }} />
               <h1 style={baseStyles.billHeaderH1}>{shopDetails.name}</h1>
               <p style={baseStyles.billHeaderP}>{shopDetails.address}</p>
               <p style={baseStyles.billHeaderP}>{shopDetails.city}</p>
-              <p style={baseStyles.billHeaderP}>Ph: {shopDetails.phone}</p>
-              <p style={baseStyles.billHeaderP}>GST: {shopDetails.gst}</p>
-              <p style={{...baseStyles.billHeaderP, fontWeight: 'bold', color: '#17a2b8'}}>
-                🔧 SERVICE BILL
+              {shopDetails.phone && <p style={baseStyles.billHeaderP}>Ph: {shopDetails.phone}</p>}
+              {shopDetails.gst && <p style={baseStyles.billHeaderP}>GST: {shopDetails.gst}</p>}
+              <p style={{...baseStyles.billHeaderP, fontWeight: '700', color: '#0f172a', marginTop: '4px', letterSpacing: '0.6px'}}>
+                SERVICE BILL
               </p>
             </div>
             
-            <div className="bill-info">
+            <div className="bill-info" style={baseStyles.billInfo}>
               <div style={baseStyles.billInfoRow}>
                 <span>Bill No:</span>
                 <span style={baseStyles.billNumber}>{billNumber}</span>
@@ -2154,7 +2247,10 @@ const ServiceBill = () => {
               </div>
             </div>
             
-            <div className="customer-section">
+            <div className="customer-section" style={baseStyles.customerSection}>
+              <div style={{ fontSize: '9px', fontWeight: '700', color: '#64748b', letterSpacing: '0.8px', textTransform: 'uppercase', marginBottom: '6px' }}>
+                Bill To
+              </div>
               <div style={baseStyles.customerRow}>
                 <span style={baseStyles.customerLabel}>Customer:</span>
                 <span style={baseStyles.customerValue}>{customerName || 'Walk-in Customer'}</span>
@@ -2162,7 +2258,7 @@ const ServiceBill = () => {
               
               {customerPhone && (
                 <div style={baseStyles.customerRow}>
-                  <span style={{...baseStyles.customerLabel, color: '#17a2b8'}}>Phone Number:</span>
+                  <span style={baseStyles.customerLabel}>Phone Number:</span>
                   <span style={baseStyles.customerValue}>{customerPhone}</span>
                 </div>
               )}
@@ -2275,12 +2371,12 @@ const ServiceBill = () => {
               </div>
             </div>
             
-            <div className="bill-items">
-              <div className="bill-items-header">
+            <div className="bill-items" style={baseStyles.billItems}>
+              <div className="bill-items-header" style={baseStyles.billItemsHeader}>
                 <span>Service</span>
-                <span>Price</span>
-                <span>Qty</span>
-                <span>Total</span>
+                <span style={{ textAlign: 'right' }}>Price</span>
+                <span style={{ textAlign: 'center' }}>Qty</span>
+                <span style={{ textAlign: 'right' }}>Total</span>
               </div>
               <div>
                 {activeServices.length === 0 ? (
@@ -2288,51 +2384,62 @@ const ServiceBill = () => {
                     <span>--- No services in bill ---</span>
                   </div>
                 ) : (
-                  activeServices.map(service => (
-                    <div key={service.id} className="bill-item">
+                  activeServices.map((service, idx) => (
+                    <div
+                      key={service.id}
+                      className="bill-item"
+                      style={{
+                        ...baseStyles.billItem,
+                        background: idx % 2 === 1 ? '#f8fafc' : '#ffffff',
+                      }}
+                    >
                       <span style={baseStyles.billItemName}>
-                        {service.name.length > 12 
-                          ? service.name.substring(0, 10) + '...' 
-                          : service.name
-                        }
+                        <span style={{ fontWeight: '600', color: '#0f172a' }}>
+                          {service.name.length > 14
+                            ? service.name.substring(0, 12) + '...'
+                            : service.name
+                          }
+                        </span>
                         {service.gstRate > 0 && (
                           <small style={baseStyles.billItemGST}>GST: {service.gstRate}%</small>
                         )}
                       </span>
-                      <span>₹{service.price.toFixed(2)}</span>
-                      <span>{service.quantity}</span>
-                      <span>₹{service.total.toFixed(2)}</span>
+                      <span style={{ textAlign: 'right' }}>₹{service.price.toFixed(2)}</span>
+                      <span style={{ textAlign: 'center' }}>{service.quantity}</span>
+                      <span style={{ textAlign: 'right', fontWeight: 'bold' }}>₹{service.total.toFixed(2)}</span>
                     </div>
                   ))
                 )}
               </div>
             </div>
             
-            <div className="bill-summary">
-              <div className="summary-row">
+            <div className="bill-summary" style={baseStyles.billSummary}>
+              <div className="summary-row" style={baseStyles.summaryRow}>
                 <span>Subtotal:</span>
                 <span>₹{subtotal.toFixed(2)}</span>
               </div>
               
-              <div className="summary-row">
-                <span>GST Total:</span>
-                <span style={{color: '#dc3545'}}>+₹{totalGST.toFixed(2)}</span>
-              </div>
-              
-              {discount > 0 && (
-                <div className="summary-row">
-                  <span>Discount ({discount}{discountType === 'percentage' ? '%' : '₹'}):</span>
-                  <span>-₹{discountAmount.toFixed(2)}</span>
+              {totalGST > 0 && (
+                <div className="summary-row" style={baseStyles.summaryRow}>
+                  <span>GST Total:</span>
+                  <span style={{color: '#dc2626'}}>+₹{totalGST.toFixed(2)}</span>
                 </div>
               )}
               
-              <div className="summary-row summary-row-total">
+              {discountAmount > 0 && (
+                <div className="summary-row" style={baseStyles.summaryRow}>
+                  <span>Discount ({discount}{discountType === 'percentage' ? '%' : '₹'}):</span>
+                  <span style={{color: '#dc2626'}}>-₹{discountAmount.toFixed(2)}</span>
+                </div>
+              )}
+              
+              <div className="summary-row summary-row-total" style={{ ...baseStyles.summaryRow, ...baseStyles.summaryRowTotal }}>
                 <span>Total:</span>
                 <span>₹{total.toFixed(2)}</span>
               </div>
             </div>
             
-            <div className="payment-section">
+            <div className="payment-section" style={baseStyles.paymentSection}>
               <div style={baseStyles.paymentRow}>
                 <span>Payment Method:</span>
                 <select
@@ -2480,9 +2587,9 @@ const ServiceBill = () => {
               </button>
             </div>
             
-            <div className="bill-footer">
+            <div className="bill-footer" style={baseStyles.billFooter}>
               <p style={baseStyles.billFooterP}>Thank you for choosing {shopDetails.name}!</p>
-              <p style={baseStyles.billFooterP}>For service support, call {shopDetails.phone}</p>
+              {shopDetails.phone && <p style={baseStyles.billFooterP}>For service support, call {shopDetails.phone}</p>}
               <p style={baseStyles.billFooterP}>** Computer generated service bill **</p>
             </div>
           </div>

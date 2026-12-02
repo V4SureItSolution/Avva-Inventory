@@ -685,14 +685,16 @@ const styles = {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    zIndex: 1000,
-    padding: "20px"
+    zIndex: 9999,
+    padding: "20px",
+    boxSizing: "border-box"
   },
   modalContent: {
     backgroundColor: "#1e293b",
     borderRadius: "16px",
     width: "100%",
-    overflow: "hidden",
+    maxHeight: "90vh",
+    overflowY: "auto",
     boxShadow: "0 20px 25px -5px rgba(0,0,0,0.5)",
     border: "1px solid #334155"
   },

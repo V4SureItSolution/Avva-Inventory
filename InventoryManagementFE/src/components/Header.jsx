@@ -280,6 +280,7 @@ const Header = ({ toggleSidebar }) => {
 const styles = {
   header: {
     position: "fixed", top: 0, left: 0, right: 0, height: "65px",
+    boxSizing: "border-box",
     display: "flex", justifyContent: "space-between", alignItems: "center",
     padding: "0 25px", background: "rgba(17,24,39,0.97)",
     backdropFilter: "blur(14px)", boxShadow: "0 2px 20px rgba(0,0,0,0.5)",

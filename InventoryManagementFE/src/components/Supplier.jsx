@@ -749,7 +749,9 @@ const SupplierPage = () => {
       display: "flex",
       justifyContent: "center",
       alignItems: "center",
-      zIndex: 1000,
+      padding: "20px",
+      boxSizing: "border-box",
+      zIndex: 9999,
       backdropFilter: "blur(8px)",
     },
     popup: {
@@ -758,11 +760,11 @@ const SupplierPage = () => {
       borderRadius: "16px",
       width: "750px",
       maxWidth: "90%",
-      maxHeight: "85vh",
+      maxHeight: "90vh",
       overflowY: "auto",
       border: "1px solid #334155",
       position: "relative",
-      marginTop: "60px",
+      boxSizing: "border-box",
       boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.5)",
     },
     popupHeader: {
@@ -963,7 +965,7 @@ const SupplierPage = () => {
       display: "flex",
       justifyContent: "center",
       alignItems: "center",
-      zIndex: 2000,
+      zIndex: 9999,
     },
     loadingSpinner: {
       border: "4px solid #334155",

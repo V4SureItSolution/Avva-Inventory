@@ -276,7 +276,7 @@ const AccessControl = () => {
           color: "white",
           borderRadius: "8px",
           boxShadow: "0 4px 12px rgba(0,0,0,0.2)",
-          zIndex: 1000,
+          zIndex: 9999,
           animation: "slideIn 0.3s ease-out"
         }}>
           <FaCheckCircle /> {successMessage}

@@ -130,7 +130,12 @@ const BillItemsPage = () => {
         setSelectedItem({
           ...item,
           billNumber: bill.billNumber,
-          billDate: bill.createdAt
+          billDate: bill.createdAt,
+          customerName: bill.customer?.name || 'Walk-in Customer',
+          customerPhone: bill.customer?.phone || '',
+          paymentMethod: bill.payment?.method || '',
+          paymentStatus: bill.payment?.status || '',
+          createdByName: bill.createdByName || '',
         });
         setShowItemModal(true);
       } else {
@@ -555,58 +560,188 @@ const BillItemsPage = () => {
       left: 0,
       right: 0,
       bottom: 0,
-      backgroundColor: "rgba(0, 0, 0, 0.7)",
+      backgroundColor: "rgba(0, 0, 0, 0.78)",
+      backdropFilter: "blur(6px)",
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
-      zIndex: 1000,
+      padding: "20px",
+      boxSizing: "border-box",
+      zIndex: 9999,
     },
     modalContent: {
-      backgroundColor: "#1f2937",
-      padding: "25px",
-      borderRadius: "8px",
-      maxWidth: "400px",
-      width: "90%",
-      maxHeight: "80vh",
-      overflow: "auto",
+      background: "linear-gradient(145deg, #1e293b, #0f172a)",
+      borderRadius: "16px",
+      maxWidth: "600px",
+      width: "100%",
+      maxHeight: "90vh",
+      display: "flex",
+      flexDirection: "column",
+      overflow: "hidden",
       position: "relative",
-      border: "1px solid #374151",
+      border: "1px solid #334155",
+      boxShadow: "0 25px 60px rgba(0, 0, 0, 0.6)",
+      color: "#f8fafc",
     },
-    modalClose: {
-      position: "absolute",
-      top: "15px",
-      right: "15px",
-      background: "none",
-      border: "none",
-      color: "#9ca3af",
-      cursor: "pointer",
-      padding: "4px",
-      borderRadius: "4px",
+    modalHeader: {
+      padding: "18px 24px",
+      backgroundColor: "#0f172a",
+      borderBottom: "1px solid #334155",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: "12px",
+    },
+    modalHeaderLeft: {
+      display: "flex",
+      alignItems: "center",
+      gap: "12px",
+    },
+    modalIconWrap: {
+      width: "40px",
+      height: "40px",
+      borderRadius: "10px",
+      background: "rgba(99, 102, 241, 0.15)",
+      border: "1px solid rgba(99, 102, 241, 0.35)",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      color: "#818cf8",
+      flexShrink: 0,
     },
     modalTitle: {
-      fontSize: "20px",
-      fontWeight: "600",
-      color: "#f9fafb",
-      marginBottom: "20px",
+      fontSize: "18px",
+      fontWeight: "700",
+      color: "#f8fafc",
+      margin: 0,
     },
-    modalSection: {
-      marginBottom: "20px",
+    modalSubtitle: {
+      fontSize: "12px",
+      color: "#94a3b8",
+      marginTop: "2px",
+    },
+    modalClose: {
+      background: "rgba(255, 255, 255, 0.06)",
+      border: "1px solid #334155",
+      color: "#94a3b8",
+      cursor: "pointer",
+      width: "34px",
+      height: "34px",
+      borderRadius: "8px",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      transition: "all 0.2s",
+      flexShrink: 0,
+    },
+    modalBody: {
+      padding: "22px 24px",
+      overflowY: "auto",
+      display: "flex",
+      flexDirection: "column",
+      gap: "16px",
+    },
+    productHeroCard: {
+      background: "rgba(15, 23, 42, 0.75)",
+      border: "1px solid #334155",
+      borderRadius: "12px",
+      padding: "16px",
+    },
+    productHeroName: {
+      fontSize: "18px",
+      fontWeight: "700",
+      color: "#f8fafc",
+      marginBottom: "8px",
+    },
+    chipRow: {
+      display: "flex",
+      flexWrap: "wrap",
+      gap: "8px",
+    },
+    chip: {
+      padding: "4px 10px",
+      borderRadius: "6px",
+      fontSize: "12px",
+      fontWeight: "600",
+      background: "rgba(56, 189, 248, 0.12)",
+      color: "#38bdf8",
+      border: "1px solid rgba(56, 189, 248, 0.25)",
+    },
+    metricsGrid: {
+      display: "grid",
+      gridTemplateColumns: "repeat(3, 1fr)",
+      gap: "12px",
+    },
+    metricBox: {
+      background: "#0f172a",
+      border: "1px solid #334155",
+      borderRadius: "10px",
+      padding: "12px 14px",
+    },
+    metricLabel: {
+      fontSize: "11px",
+      fontWeight: "600",
+      textTransform: "uppercase",
+      letterSpacing: "0.5px",
+      color: "#94a3b8",
+      marginBottom: "4px",
+    },
+    metricValue: {
+      fontSize: "16px",
+      fontWeight: "700",
+      color: "#f8fafc",
+    },
+    detailsCard: {
+      background: "#0f172a",
+      border: "1px solid #334155",
+      borderRadius: "12px",
+      padding: "16px",
+    },
+    detailsCardTitle: {
+      fontSize: "12px",
+      fontWeight: "700",
+      textTransform: "uppercase",
+      letterSpacing: "0.6px",
+      color: "#94a3b8",
+      marginBottom: "12px",
+      paddingBottom: "8px",
+      borderBottom: "1px solid #1e293b",
+    },
+    detailsGrid: {
+      display: "grid",
+      gridTemplateColumns: "repeat(2, 1fr)",
+      gap: "12px 16px",
     },
     modalLabel: {
-      color: "#9ca3af",
-      fontSize: "12px",
-      marginBottom: "2px",
+      color: "#64748b",
+      fontSize: "11px",
+      fontWeight: "600",
+      textTransform: "uppercase",
+      letterSpacing: "0.4px",
+      marginBottom: "3px",
     },
     modalValue: {
-      color: "#f9fafb",
-      fontSize: "16px",
-      fontWeight: "500",
-      marginBottom: "10px",
+      color: "#e2e8f0",
+      fontSize: "13.5px",
+      fontWeight: "600",
+      wordBreak: "break-word",
     },
-    divider: {
-      height: "1px",
-      backgroundColor: "#374151",
-      margin: "15px 0",
+    modalFooter: {
+      padding: "14px 24px",
+      backgroundColor: "#0f172a",
+      borderTop: "1px solid #334155",
+      display: "flex",
+      justifyContent: "flex-end",
+    },
+    modalCloseBtnFooter: {
+      padding: "9px 20px",
+      borderRadius: "8px",
+      border: "1px solid #334155",
+      backgroundColor: "#1e293b",
+      color: "#f8fafc",
+      fontSize: "13px",
+      fontWeight: "600",
+      cursor: "pointer",
     },
   };
 
@@ -834,48 +969,165 @@ const BillItemsPage = () => {
       {showItemModal && selectedItem && (
         <div style={styles.modal} onClick={() => setShowItemModal(false)}>
           <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
-            <button style={styles.modalClose} onClick={() => setShowItemModal(false)}>
-              <X size={20} />
-            </button>
-            
-            <h2 style={styles.modalTitle}>Item Details</h2>
-            
-            <div style={styles.modalSection}>
-              <div style={styles.modalLabel}>Item ID</div>
-              <div style={styles.modalValue}>{selectedItem.id}</div>
-              
-              <div style={styles.modalLabel}>Date</div>
-              <div style={styles.modalValue}>{new Date(selectedItem.billDate).toLocaleString()}</div>
+            {/* Modal Header */}
+            <div style={styles.modalHeader}>
+              <div style={styles.modalHeaderLeft}>
+                <div style={styles.modalIconWrap}>
+                  <Package size={20} />
+                </div>
+                <div>
+                  <h2 style={styles.modalTitle}>Stock Out Item Details</h2>
+                  <div style={styles.modalSubtitle}>
+                    Item #{selectedItem.id}
+                    {selectedItem.billNumber ? ` • Bill ${selectedItem.billNumber}` : ''}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                {selectedItem.item_status && (
+                  <span style={{
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    fontSize: '11px',
+                    fontWeight: '700',
+                    textTransform: 'uppercase',
+                    backgroundColor: selectedItem.item_status === 'completed'
+                      ? 'rgba(16, 185, 129, 0.15)'
+                      : 'rgba(245, 158, 11, 0.15)',
+                    color: selectedItem.item_status === 'completed' ? '#34d399' : '#fbbf24',
+                    border: `1px solid ${selectedItem.item_status === 'completed' ? 'rgba(16, 185, 129, 0.35)' : 'rgba(245, 158, 11, 0.35)'}`,
+                  }}>
+                    {selectedItem.item_status}
+                  </span>
+                )}
+                <button
+                  style={styles.modalClose}
+                  onClick={() => setShowItemModal(false)}
+                  title="Close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
 
-            <div style={styles.divider} />
+            {/* Modal Body */}
+            <div style={styles.modalBody}>
+              {/* Product Card */}
+              <div style={styles.productHeroCard}>
+                <div style={styles.productHeroName}>
+                  {selectedItem.product_name || '—'}
+                </div>
+                <div style={styles.chipRow}>
+                  {selectedItem.product_model && (
+                    <span style={styles.chip}>Model: {selectedItem.product_model}</span>
+                  )}
+                  {selectedItem.product_type && (
+                    <span style={{
+                      ...styles.chip,
+                      background: 'rgba(139, 92, 246, 0.12)',
+                      color: '#a78bfa',
+                      border: '1px solid rgba(139, 92, 246, 0.25)',
+                    }}>
+                      Type: {selectedItem.product_type}
+                    </span>
+                  )}
+                  {selectedItem.product_id && (
+                    <span style={{
+                      ...styles.chip,
+                      background: 'rgba(148, 163, 184, 0.12)',
+                      color: '#cbd5e1',
+                      border: '1px solid rgba(148, 163, 184, 0.25)',
+                    }}>
+                      Product ID: #{selectedItem.product_id}
+                    </span>
+                  )}
+                </div>
+              </div>
 
-            <div style={styles.modalSection}>
-              <div style={styles.modalLabel}>Product Name</div>
-              <div style={styles.modalValue}>{selectedItem.product_name}</div>
-              
-              {selectedItem.product_model && (
-                <>
-                  <div style={styles.modalLabel}>Model</div>
-                  <div style={styles.modalValue}>{selectedItem.product_model}</div>
-                </>
-              )}
-              
-              {selectedItem.product_type && (
-                <>
-                  <div style={styles.modalLabel}>Type</div>
-                  <div style={styles.modalValue}>{selectedItem.product_type}</div>
-                </>
-              )}
-              
-              <div style={styles.modalLabel}>Price per Unit</div>
-              <div style={styles.modalValue}>₹{selectedItem.sell_price}</div>
-              
-              <div style={styles.modalLabel}>Quantity</div>
-              <div style={styles.modalValue}>{selectedItem.quantity}</div>
-              
-              <div style={styles.modalLabel}>Total Amount</div>
-              <div style={styles.modalValue}><strong>₹{selectedItem.total}</strong></div>
+              {/* Price / Qty / Total Metrics */}
+              <div style={styles.metricsGrid}>
+                <div style={styles.metricBox}>
+                  <div style={styles.metricLabel}>Unit Price</div>
+                  <div style={styles.metricValue}>
+                    ₹{Number(selectedItem.sell_price || 0).toFixed(2)}
+                  </div>
+                </div>
+                <div style={styles.metricBox}>
+                  <div style={styles.metricLabel}>Quantity</div>
+                  <div style={styles.metricValue}>
+                    {selectedItem.quantity || 0}
+                  </div>
+                </div>
+                <div style={{
+                  ...styles.metricBox,
+                  borderColor: 'rgba(16, 185, 129, 0.35)',
+                  background: 'rgba(16, 185, 129, 0.08)',
+                }}>
+                  <div style={{ ...styles.metricLabel, color: '#6ee7b7' }}>Total Amount</div>
+                  <div style={{ ...styles.metricValue, color: '#34d399' }}>
+                    ₹{Number(selectedItem.total || 0).toFixed(2)}
+                  </div>
+                </div>
+              </div>
+
+              {/* Bill & Customer Metadata */}
+              <div style={styles.detailsCard}>
+                <div style={styles.detailsCardTitle}>Bill &amp; Customer Information</div>
+                <div style={styles.detailsGrid}>
+                  <div>
+                    <div style={styles.modalLabel}>Bill Number</div>
+                    <div style={{ ...styles.modalValue, color: '#60a5fa' }}>
+                      {selectedItem.billNumber || '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={styles.modalLabel}>Date &amp; Time</div>
+                    <div style={styles.modalValue}>
+                      {selectedItem.billDate ? new Date(selectedItem.billDate).toLocaleString() : '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={styles.modalLabel}>Customer Name</div>
+                    <div style={styles.modalValue}>
+                      {selectedItem.customerName || 'Walk-in Customer'}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={styles.modalLabel}>Customer Phone</div>
+                    <div style={styles.modalValue}>
+                      {selectedItem.customerPhone || '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={styles.modalLabel}>Payment Method</div>
+                    <div style={styles.modalValue}>
+                      {selectedItem.paymentMethod ? selectedItem.paymentMethod.toUpperCase() : '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={styles.modalLabel}>Payment Status</div>
+                    <div style={styles.modalValue}>
+                      {selectedItem.paymentStatus ? selectedItem.paymentStatus.toUpperCase() : '—'}
+                    </div>
+                  </div>
+                  {selectedItem.createdByName && (
+                    <div>
+                      <div style={styles.modalLabel}>Billed By</div>
+                      <div style={styles.modalValue}>{selectedItem.createdByName}</div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div style={styles.modalFooter}>
+              <button
+                style={styles.modalCloseBtnFooter}
+                onClick={() => setShowItemModal(false)}
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>

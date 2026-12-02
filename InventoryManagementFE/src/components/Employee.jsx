@@ -1199,152 +1199,158 @@ const EmployeeManager = () => {
   );
 };
 
-// Dark theme styles
+// Dark slate theme styles (matching website theme)
 const styles = {
   container: {
     minHeight: '100vh',
-    backgroundColor: '#0a0e27',
-    padding: '40px 20px',
-    fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif'
+    backgroundColor: 'transparent',
+    padding: '24px 20px',
+    fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
   },
   card: {
     maxWidth: '1400px',
     margin: '0 auto',
-    backgroundColor: '#1a1f3e',
-    borderRadius: '12px',
-    boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3)',
-    padding: '30px',
-    border: '1px solid #2a2f4a'
+    background: 'linear-gradient(145deg, #1e293b, #0f172a)',
+    borderRadius: '16px',
+    boxShadow: '0 12px 30px rgba(0, 0, 0, 0.35)',
+    padding: '28px',
+    border: '1px solid #334155'
   },
   header: {
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: '30px',
-    borderBottom: '2px solid #2a2f4a',
-    paddingBottom: '15px',
+    marginBottom: '24px',
+    borderBottom: '1px solid #334155',
+    paddingBottom: '16px',
     flexWrap: 'wrap',
     gap: '15px'
   },
   title: {
-    fontSize: '32px',
-    fontWeight: '600',
-    color: '#ffffff',
+    fontSize: '26px',
+    fontWeight: '700',
+    color: '#f8fafc',
     margin: 0
   },
   addButton: {
-    padding: '12px 24px',
-    backgroundColor: '#4c9aff',
+    padding: '10px 20px',
+    background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
     color: 'white',
     border: 'none',
     borderRadius: '8px',
-    fontSize: '16px',
-    fontWeight: '500',
+    fontSize: '14px',
+    fontWeight: '600',
     cursor: 'pointer',
+    boxShadow: '0 4px 12px rgba(37, 99, 235, 0.35)',
     transition: 'all 0.2s'
   },
   errorMessage: {
-    backgroundColor: 'rgba(220, 53, 69, 0.2)',
-    color: '#ff6b6b',
-    padding: '12px',
-    borderRadius: '6px',
+    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    color: '#f87171',
+    padding: '12px 16px',
+    borderRadius: '8px',
     marginBottom: '20px',
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
-    border: '1px solid #dc3545'
+    border: '1px solid rgba(239, 68, 68, 0.35)'
   },
   closeButton: {
     background: 'none',
     border: 'none',
-    color: '#ff6b6b',
+    color: '#f87171',
     fontSize: '20px',
     cursor: 'pointer',
     padding: '0 5px'
   },
   tableContainer: {
-    marginTop: '20px'
+    marginTop: '16px'
   },
   subtitle: {
-    fontSize: '24px',
-    fontWeight: '500',
-    color: '#ffffff',
-    marginBottom: '20px'
+    fontSize: '20px',
+    fontWeight: '600',
+    color: '#f8fafc',
+    marginBottom: '16px'
   },
   tableWrapper: {
-    overflowX: 'auto'
+    overflowX: 'auto',
+    borderRadius: '12px',
+    border: '1px solid #334155'
   },
   loadingMessage: {
     textAlign: 'center',
-    color: '#a0a5c0',
+    color: '#94a3b8',
     padding: '40px',
-    backgroundColor: '#0a0e27',
-    borderRadius: '8px',
-    fontSize: '16px'
+    backgroundColor: '#0f172a',
+    borderRadius: '10px',
+    border: '1px solid #334155',
+    fontSize: '15px'
   },
   emptyMessage: {
     textAlign: 'center',
-    color: '#a0a5c0',
+    color: '#94a3b8',
     padding: '40px',
-    backgroundColor: '#0a0e27',
-    borderRadius: '8px',
-    fontSize: '16px'
+    backgroundColor: '#0f172a',
+    borderRadius: '10px',
+    border: '1px solid #334155',
+    fontSize: '15px'
   },
   table: {
     width: '100%',
     borderCollapse: 'collapse',
-    backgroundColor: '#0a0e27',
-    borderRadius: '8px',
-    overflow: 'hidden',
-    boxShadow: '0 1px 3px rgba(0, 0, 0, 0.3)'
+    backgroundColor: '#0f172a',
+    overflow: 'hidden'
   },
   tableHeaderRow: {
-    backgroundColor: '#0f132e',
-    borderBottom: '2px solid #2a2f4a'
+    backgroundColor: '#090d16',
+    borderBottom: '1px solid #334155'
   },
   tableHeader: {
     padding: '12px 16px',
     textAlign: 'left',
-    fontSize: '13px',
-    fontWeight: '600',
-    color: '#a0a5c0',
+    fontSize: '12px',
+    fontWeight: '700',
+    color: '#94a3b8',
     textTransform: 'uppercase',
-    letterSpacing: '0.5px'
+    letterSpacing: '0.5px',
+    whiteSpace: 'nowrap'
   },
   tableRow: {
-    borderBottom: '1px solid #2a2f4a',
+    borderBottom: '1px solid #1e293b',
     transition: 'background-color 0.2s'
   },
   tableCell: {
     padding: '12px 16px',
-    fontSize: '14px',
-    color: '#e0e5f0'
+    fontSize: '13.5px',
+    color: '#e2e8f0'
   },
   whiteText: {
-    color: '#ffffff'
+    color: '#f8fafc'
   },
   smallText: {
     fontSize: '11px',
-    color: '#a0a5c0',
+    color: '#94a3b8',
     marginTop: '4px'
   },
   userTypeBadge: {
     display: 'inline-block',
-    padding: '4px 8px',
-    backgroundColor: '#4c9aff',
-    borderRadius: '4px',
+    padding: '4px 10px',
+    backgroundColor: 'rgba(59, 130, 246, 0.18)',
+    border: '1px solid rgba(59, 130, 246, 0.35)',
+    borderRadius: '6px',
     fontSize: '12px',
-    fontWeight: '500',
-    color: '#ffffff'
+    fontWeight: '600',
+    color: '#60a5fa'
   },
   companyBadge: {
     display: 'inline-block',
-    padding: '4px 8px',
-    backgroundColor: '#51cf66',
-    borderRadius: '4px',
+    padding: '4px 10px',
+    backgroundColor: 'rgba(16, 185, 129, 0.18)',
+    border: '1px solid rgba(16, 185, 129, 0.35)',
+    borderRadius: '6px',
     fontSize: '12px',
-    fontWeight: '500',
-    color: '#ffffff'
+    fontWeight: '600',
+    color: '#34d399'
   },
   actionButtons: {
     display: 'flex',
@@ -1355,30 +1361,31 @@ const styles = {
     padding: '6px 12px',
     fontSize: '12px',
     border: 'none',
-    borderRadius: '4px',
+    borderRadius: '6px',
     cursor: 'pointer',
-    fontWeight: '500',
+    fontWeight: '600',
     transition: 'opacity 0.2s'
   },
   viewButton: {
-    backgroundColor: '#17a2b8',
+    backgroundColor: '#0284c7',
     color: 'white'
   },
   editButton: {
-    backgroundColor: '#4c9aff',
+    backgroundColor: '#2563eb',
     color: 'white'
   },
   deleteButton: {
-    backgroundColor: '#ff6b6b',
+    backgroundColor: '#ef4444',
     color: 'white'
   },
   docButton: {
-    padding: '4px 8px',
-    backgroundColor: '#51cf66',
+    padding: '4px 10px',
+    backgroundColor: '#10b981',
     color: 'white',
     border: 'none',
-    borderRadius: '4px',
+    borderRadius: '5px',
     fontSize: '11px',
+    fontWeight: '600',
     cursor: 'pointer',
     margin: '2px'
   },
@@ -1389,41 +1396,44 @@ const styles = {
     right: 0,
     bottom: 0,
     backgroundColor: 'rgba(0, 0, 0, 0.8)',
+    backdropFilter: 'blur(6px)',
     display: 'flex',
     justifyContent: 'center',
     alignItems: 'center',
-    zIndex: 1000,
+    padding: '20px',
+    boxSizing: 'border-box',
+    zIndex: 9999,
     animation: 'fadeIn 0.3s ease'
   },
   modal: {
-    backgroundColor: '#1a1f3e',
-    borderRadius: '12px',
+    background: 'linear-gradient(145deg, #1e293b, #0f172a)',
+    borderRadius: '16px',
     maxWidth: '800px',
     width: '90%',
     maxHeight: '90vh',
     overflow: 'auto',
-    boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4)',
-    border: '1px solid #2a2f4a',
+    boxShadow: '0 25px 60px rgba(0, 0, 0, 0.6)',
+    border: '1px solid #334155',
     animation: 'slideUp 0.3s ease'
   },
   modalLarge: {
-    backgroundColor: '#1a1f3e',
-    borderRadius: '12px',
+    background: 'linear-gradient(145deg, #1e293b, #0f172a)',
+    borderRadius: '16px',
     maxWidth: '1200px',
     width: '95%',
     maxHeight: '90vh',
     overflow: 'auto',
-    boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4)',
-    border: '1px solid #2a2f4a',
+    boxShadow: '0 25px 60px rgba(0, 0, 0, 0.6)',
+    border: '1px solid #334155',
     animation: 'slideUp 0.3s ease'
   },
   confirmModal: {
-    backgroundColor: '#1a1f3e',
-    borderRadius: '12px',
+    background: 'linear-gradient(145deg, #1e293b, #0f172a)',
+    borderRadius: '16px',
     maxWidth: '400px',
     width: '90%',
-    boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4)',
-    border: '1px solid #2a2f4a',
+    boxShadow: '0 25px 60px rgba(0, 0, 0, 0.6)',
+    border: '1px solid #334155',
     animation: 'slideUp 0.3s ease'
   },
   modalHeader: {
@@ -1431,20 +1441,21 @@ const styles = {
     justifyContent: 'space-between',
     alignItems: 'center',
     padding: '20px 24px',
-    borderBottom: '1px solid #2a2f4a'
+    backgroundColor: '#0f172a',
+    borderBottom: '1px solid #334155'
   },
   modalTitle: {
-    fontSize: '24px',
-    fontWeight: '600',
-    color: '#ffffff',
+    fontSize: '20px',
+    fontWeight: '700',
+    color: '#f8fafc',
     margin: 0
   },
   modalClose: {
     background: 'none',
     border: 'none',
-    fontSize: '28px',
+    fontSize: '26px',
     cursor: 'pointer',
-    color: '#a0a5c0',
+    color: '#94a3b8',
     transition: 'color 0.2s',
     padding: '0 8px'
   },
@@ -1452,52 +1463,53 @@ const styles = {
     padding: '24px'
   },
   modalFooter: {
-    padding: '20px 24px',
-    borderTop: '1px solid #2a2f4a',
+    padding: '16px 24px',
+    backgroundColor: '#0f172a',
+    borderTop: '1px solid #334155',
     display: 'flex',
     justifyContent: 'flex-end',
     gap: '12px'
   },
   formGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))',
-    gap: '30px'
+    gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+    gap: '24px'
   },
   formSection: {
-    backgroundColor: '#0a0e27',
+    backgroundColor: '#0f172a',
     padding: '20px',
-    borderRadius: '8px',
-    border: '1px solid #2a2f4a'
+    borderRadius: '12px',
+    border: '1px solid #334155'
   },
   sectionTitle: {
-    fontSize: '18px',
-    fontWeight: '500',
-    color: '#4c9aff',
-    marginBottom: '20px',
-    borderLeft: '3px solid #4c9aff',
+    fontSize: '16px',
+    fontWeight: '600',
+    color: '#38bdf8',
+    marginBottom: '18px',
+    borderLeft: '3px solid #38bdf8',
     paddingLeft: '10px'
   },
   formGroup: {
-    marginBottom: '15px'
+    marginBottom: '14px'
   },
   label: {
     display: 'block',
-    marginBottom: '8px',
-    fontSize: '13px',
-    fontWeight: '500',
-    color: '#a0a5c0'
+    marginBottom: '6px',
+    fontSize: '12px',
+    fontWeight: '600',
+    color: '#94a3b8'
   },
   input: {
     width: '100%',
     padding: '10px 12px',
     fontSize: '14px',
-    backgroundColor: '#0a0e27',
-    border: '1px solid #2a2f4a',
-    borderRadius: '6px',
+    backgroundColor: '#1e293b',
+    border: '1px solid #334155',
+    borderRadius: '8px',
     outline: 'none',
     transition: 'border-color 0.2s',
     boxSizing: 'border-box',
-    color: '#ffffff'
+    color: '#f8fafc'
   },
   passwordContainer: {
     display: 'flex',
@@ -1508,44 +1520,46 @@ const styles = {
     flex: 1,
     padding: '10px 12px',
     fontSize: '14px',
-    backgroundColor: '#0a0e27',
-    border: '1px solid #2a2f4a',
-    borderRadius: '6px',
+    backgroundColor: '#1e293b',
+    border: '1px solid #334155',
+    borderRadius: '8px',
     outline: 'none',
     transition: 'border-color 0.2s',
-    color: '#ffffff'
+    boxSizing: 'border-box',
+    color: '#f8fafc'
   },
   eyeButton: {
-    padding: '10px',
-    backgroundColor: '#2a2f4a',
-    border: '1px solid #3a3f5a',
-    borderRadius: '6px',
+    padding: '9px 10px',
+    backgroundColor: '#1e293b',
+    border: '1px solid #334155',
+    borderRadius: '8px',
     cursor: 'pointer',
-    fontSize: '18px',
+    fontSize: '16px',
     transition: 'all 0.2s'
   },
   textarea: {
     width: '100%',
     padding: '10px 12px',
     fontSize: '14px',
-    backgroundColor: '#0a0e27',
-    border: '1px solid #2a2f4a',
-    borderRadius: '6px',
+    backgroundColor: '#1e293b',
+    border: '1px solid #334155',
+    borderRadius: '8px',
     outline: 'none',
     transition: 'border-color 0.2s',
     boxSizing: 'border-box',
-    color: '#ffffff',
+    color: '#f8fafc',
     fontFamily: 'inherit',
     resize: 'vertical'
   },
   fileInput: {
     width: '100%',
     padding: '8px',
-    fontSize: '14px',
-    backgroundColor: '#0a0e27',
-    border: '1px solid #2a2f4a',
-    borderRadius: '6px',
-    color: '#a0a5c0'
+    fontSize: '13px',
+    backgroundColor: '#1e293b',
+    border: '1px solid #334155',
+    borderRadius: '8px',
+    boxSizing: 'border-box',
+    color: '#94a3b8'
   },
   fileInfo: {
     marginTop: '8px',
@@ -1571,18 +1585,18 @@ const styles = {
     display: 'block'
   },
   detailSection: {
-    marginBottom: '24px',
+    marginBottom: '20px',
     padding: '16px',
-    backgroundColor: '#0a0e27',
-    borderRadius: '8px',
-    border: '1px solid #2a2f4a'
+    backgroundColor: '#0f172a',
+    borderRadius: '12px',
+    border: '1px solid #334155'
   },
   detailSectionTitle: {
-    fontSize: '18px',
-    fontWeight: '500',
-    color: '#4c9aff',
+    fontSize: '16px',
+    fontWeight: '600',
+    color: '#38bdf8',
     marginBottom: '16px',
-    borderLeft: '3px solid #4c9aff',
+    borderLeft: '3px solid #38bdf8',
     paddingLeft: '10px'
   },
   detailGrid: {
@@ -1619,43 +1633,47 @@ const styles = {
   },
   modalButton: {
     padding: '10px 20px',
-    backgroundColor: '#4c9aff',
+    background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
     color: 'white',
     border: 'none',
-    borderRadius: '6px',
+    borderRadius: '8px',
     fontSize: '14px',
+    fontWeight: '600',
     cursor: 'pointer',
-    transition: 'background-color 0.2s'
+    transition: 'all 0.2s'
   },
   submitModalButton: {
     padding: '10px 20px',
-    backgroundColor: '#4c9aff',
+    background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
     color: 'white',
     border: 'none',
-    borderRadius: '6px',
+    borderRadius: '8px',
     fontSize: '14px',
+    fontWeight: '600',
     cursor: 'pointer',
-    transition: 'background-color 0.2s'
+    transition: 'all 0.2s'
   },
   cancelModalButton: {
     padding: '10px 20px',
-    backgroundColor: '#6c757d',
-    color: 'white',
+    backgroundColor: '#334155',
+    color: '#f8fafc',
     border: 'none',
-    borderRadius: '6px',
+    borderRadius: '8px',
     fontSize: '14px',
+    fontWeight: '600',
     cursor: 'pointer',
-    transition: 'background-color 0.2s'
+    transition: 'all 0.2s'
   },
   confirmDeleteButton: {
     padding: '10px 20px',
-    backgroundColor: '#ff6b6b',
+    backgroundColor: '#ef4444',
     color: 'white',
     border: 'none',
-    borderRadius: '6px',
+    borderRadius: '8px',
     fontSize: '14px',
+    fontWeight: '600',
     cursor: 'pointer',
-    transition: 'background-color 0.2s'
+    transition: 'all 0.2s'
   },
   confirmMessage: {
     fontSize: '16px',

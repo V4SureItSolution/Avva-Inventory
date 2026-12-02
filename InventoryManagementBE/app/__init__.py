@@ -107,6 +107,13 @@ def create_app():
     app.register_blueprint(check_permissions_bp)
     app.register_blueprint(restore_permissions_bp)
 
+    # Public short URL for customer bill PDF download
+    from app.routes.billing_routes import download_bill_pdf
+
+    @app.route('/bill/<path:filename>', methods=['GET'])
+    def public_bill_pdf(filename):
+        return download_bill_pdf(filename)
+
     # Health Check Route
     @app.route('/api/health', methods=['GET'])
     def health_check():

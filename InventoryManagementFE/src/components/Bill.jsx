@@ -1,6 +1,6 @@
 // Bill.jsx
 import React, { useState, useEffect, useRef } from 'react';
-import api from '../utils/api';
+import api, { BASE_URL } from '../utils/api';
 import { formatDate, formatTime, formatDateTime, parseDateTime } from '../utils/dateUtils';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -417,75 +417,88 @@ const Bill = () => {
       padding: '15px',
     },
     billPaper: {
-      background: 'white',
-      padding: '15px 12px',
-      border: '1px solid #ccc',
-      boxShadow: '0 0 10px rgba(0,0,0,0.1)',
+      background: '#ffffff',
+      padding: '18px 16px',
+      border: '1px solid #e2e8f0',
+      boxShadow: '0 4px 20px rgba(15, 23, 42, 0.08)',
       position: 'relative',
       marginBottom: '15px',
-      borderRadius: '3px',
-      width: '280px',
+      borderRadius: '10px',
+      width: '100%',
+      maxWidth: '348px',
       margin: '0 auto',
-      fontFamily: "'Courier New', monospace",
+      boxSizing: 'border-box',
+      fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
       fontSize: '11px',
-      lineHeight: '1.3',
+      lineHeight: '1.45',
+      color: '#1e293b',
+      fontVariantNumeric: 'tabular-nums',
     },
     billHeader: {
       textAlign: 'center',
       marginBottom: '12px',
-      paddingBottom: '8px',
-      borderBottom: '1px dashed #333',
+      paddingBottom: '10px',
+      borderBottom: '2px solid #0f172a',
     },
     billHeaderH1: {
-      fontSize: '16px',
-      letterSpacing: '1px',
+      fontSize: '17px',
+      letterSpacing: '0.6px',
       marginBottom: '3px',
-      color: '#333',
-      fontWeight: 'bold',
+      color: '#0f172a',
+      fontWeight: '800',
+      textTransform: 'uppercase',
     },
     billHeaderP: {
-      fontSize: '9px',
-      color: '#666',
+      fontSize: '10px',
+      color: '#64748b',
       margin: '1px 0',
-      lineHeight: '1.2',
+      lineHeight: '1.35',
     },
     billInfo: {
       margin: '10px 0',
-      padding: '6px 0',
-      borderTop: '1px dashed #333',
-      borderBottom: '1px dashed #333',
+      padding: '8px 10px',
+      background: '#f8fafc',
+      borderRadius: '6px',
+      border: '1px solid #e2e8f0',
     },
     billInfoRow: {
       display: 'flex',
       justifyContent: 'space-between',
-      marginBottom: '2px',
-      fontSize: '10px',
+      alignItems: 'center',
+      marginBottom: '3px',
+      fontSize: '10.5px',
+      color: '#475569',
     },
     billNumber: {
-      fontWeight: 'bold',
-      color: '#007bff',
+      fontWeight: '700',
+      color: '#0f172a',
+      letterSpacing: '0.3px',
     },
     customerSection: {
       margin: '10px 0',
-      padding: '8px',
-      background: '#f9f9f9',
-      borderRadius: '2px',
-      border: '1px solid #e9ecef',
+      padding: '10px',
+      background: '#f8fafc',
+      borderRadius: '6px',
+      border: '1px solid #e2e8f0',
     },
     customerRow: {
       display: 'flex',
       justifyContent: 'space-between',
+      alignItems: 'flex-start',
+      gap: '8px',
       marginBottom: '4px',
       fontSize: '10px',
     },
     customerLabel: {
       fontWeight: 'bold',
-      color: '#555',
+      color: '#475569',
+      flexShrink: 0,
     },
     customerValue: {
-      color: '#333',
-      maxWidth: '180px',
+      color: '#0f172a',
+      maxWidth: '185px',
       textAlign: 'right',
+      wordBreak: 'break-word',
     },
     customerTypeBadge: {
       padding: '2px 6px',
@@ -504,43 +517,54 @@ const Bill = () => {
     },
     customerInput: {
       width: '100%',
-      padding: '4px 6px',
-      marginBottom: '4px',
-      border: '1px solid #ddd',
-      borderRadius: '2px',
-      fontFamily: "'Courier New', monospace",
-      fontSize: '10px',
-      transition: 'border-color 0.3s',
+      padding: '6px 8px',
+      marginBottom: '6px',
+      border: '1px solid #cbd5e1',
+      borderRadius: '5px',
+      fontFamily: "'Inter', sans-serif",
+      fontSize: '11px',
+      color: '#0f172a',
+      background: '#ffffff',
+      transition: 'border-color 0.2s',
+      boxSizing: 'border-box',
     },
     customerTypeSelect: {
       width: '100%',
-      padding: '4px',
-      marginBottom: '4px',
-      border: '1px solid #ddd',
-      borderRadius: '2px',
-      fontFamily: "'Courier New', monospace",
-      fontSize: '10px',
+      padding: '6px 8px',
+      marginBottom: '6px',
+      border: '1px solid #cbd5e1',
+      borderRadius: '5px',
+      fontFamily: "'Inter', sans-serif",
+      fontSize: '11px',
+      color: '#0f172a',
+      background: '#ffffff',
+      boxSizing: 'border-box',
     },
     billItems: {
-      margin: '10px 0',
+      margin: '12px 0',
     },
     billItemsHeader: {
       display: 'grid',
-      gridTemplateColumns: '2fr 1fr 1fr 1.5fr',
-      fontWeight: 'bold',
-      padding: '4px 0',
-      borderBottom: '1px solid #333',
+      gridTemplateColumns: '2fr 1fr 0.6fr 1.2fr',
+      gap: '4px',
+      fontWeight: '700',
+      padding: '7px 8px',
+      borderRadius: '5px 5px 0 0',
       fontSize: '10px',
-      background: '#f0f0f0',
-      paddingLeft: '2px',
+      textTransform: 'uppercase',
+      letterSpacing: '0.4px',
+      background: '#0f172a',
+      color: '#ffffff',
+      alignItems: 'center',
     },
     billItem: {
       display: 'grid',
-      gridTemplateColumns: '2fr 1fr 1fr 1.5fr',
-      padding: '3px 0',
-      borderBottom: '1px dotted #ccc',
-      fontSize: '9px',
-      paddingLeft: '2px',
+      gridTemplateColumns: '2fr 1fr 0.6fr 1.2fr',
+      gap: '4px',
+      padding: '7px 8px',
+      borderBottom: '1px solid #e2e8f0',
+      fontSize: '10.5px',
+      alignItems: 'center',
     },
     billItemEmpty: {
       textAlign: 'center',
@@ -554,27 +578,33 @@ const Bill = () => {
       flexDirection: 'column',
     },
     billItemSmall: {
-      fontSize: '7px',
-      color: '#666',
+      fontSize: '9px',
+      color: '#64748b',
+      marginTop: '1px',
     },
     billSummary: {
-      margin: '10px 0',
-      padding: '8px 0',
-      borderTop: '1px solid #333',
+      margin: '12px 0',
+      padding: '8px 0 0 0',
+      borderTop: '1.5px solid #cbd5e1',
     },
     summaryRow: {
       display: 'flex',
       justifyContent: 'space-between',
-      marginBottom: '3px',
-      fontSize: '10px',
+      alignItems: 'center',
+      padding: '3px 8px',
+      fontSize: '11px',
+      color: '#334155',
     },
     summaryRowTotal: {
-      fontWeight: 'bold',
-      fontSize: '12px',
-      borderTop: '1px dashed #333',
-      paddingTop: '6px',
+      fontWeight: '800',
+      fontSize: '13px',
+      background: '#f1f5f9',
+      borderTop: '2px solid #0f172a',
+      borderBottom: '2px solid #0f172a',
+      padding: '8px',
       marginTop: '6px',
-      color: '#333',
+      color: '#0f172a',
+      borderRadius: '3px',
     },
     discountSection: {
       margin: '8px 0',
@@ -638,62 +668,69 @@ const Bill = () => {
       marginLeft: '3px',
     },
     paymentSection: {
-      margin: '10px 0',
-      padding: '8px',
-      background: '#f0f0f0',
-      borderRadius: '2px',
-      border: '1px solid #ddd',
-      fontSize: '10px',
+      margin: '12px 0',
+      padding: '10px',
+      background: '#f8fafc',
+      borderRadius: '6px',
+      border: '1px solid #e2e8f0',
+      fontSize: '10.5px',
+      color: '#334155',
     },
     paymentRow: {
       display: 'flex',
       justifyContent: 'space-between',
-      marginBottom: '4px',
+      marginBottom: '6px',
       alignItems: 'center',
     },
     paymentSelect: {
-      padding: '4px',
-      width: '100px',
-      border: '1px solid #ddd',
-      borderRadius: '2px',
-      fontFamily: "'Courier New', monospace",
-      fontSize: '9px',
+      padding: '4px 6px',
+      width: '110px',
+      border: '1px solid #cbd5e1',
+      borderRadius: '4px',
+      fontFamily: "'Inter', sans-serif",
+      fontSize: '10.5px',
+      background: '#ffffff',
+      color: '#0f172a',
     },
     paymentInput: {
-      width: '80px',
-      padding: '3px',
-      border: '1px solid #ddd',
-      borderRadius: '2px',
+      width: '86px',
+      padding: '4px 6px',
+      border: '1px solid #cbd5e1',
+      borderRadius: '4px',
       textAlign: 'right',
-      fontFamily: "'Courier New', monospace",
-      fontSize: '9px',
+      fontFamily: "'Inter', sans-serif",
+      fontSize: '10.5px',
+      background: '#ffffff',
+      color: '#0f172a',
     },
     paymentDetails: {
       marginTop: '8px',
-      padding: '6px',
-      background: 'white',
-      borderRadius: '2px',
-      border: '1px solid #ccc',
+      marginBottom: '8px',
+      padding: '8px',
+      background: '#ffffff',
+      borderRadius: '5px',
+      border: '1px solid #e2e8f0',
     },
     paymentDetailsInput: {
       width: '100%',
-      padding: '4px',
-      marginBottom: '4px',
-      border: '1px solid #ddd',
-      borderRadius: '2px',
-      fontFamily: "'Courier New', monospace",
-      fontSize: '9px',
+      padding: '5px 7px',
+      marginBottom: '5px',
+      border: '1px solid #cbd5e1',
+      borderRadius: '4px',
+      fontFamily: "'Inter', sans-serif",
+      fontSize: '10px',
+      boxSizing: 'border-box',
     },
     billFooter: {
       textAlign: 'center',
-      marginTop: '15px',
+      marginTop: '14px',
       paddingTop: '10px',
-      borderTop: '1px dashed #333',
-      fontSize: '8px',
+      borderTop: '1px dashed #cbd5e1',
+      fontSize: '9.5px',
     },
     billFooterP: {
       marginBottom: '2px',
-      color: '#666',
+      color: '#64748b',
     },
     actionButtons: {
       display: 'grid',
@@ -1865,12 +1902,14 @@ const Bill = () => {
             </div>
             
             <div class="customer-section">
+              ${customerType === 'internal' ? `
               <div class="customer-row">
                 <span class="customer-label">Customer Type:</span>
-                <span class="customer-type-badge ${customerType === 'internal' ? 'internal-badge' : 'external-badge'}">
-                  ${customerType === 'internal' ? '🏢 INTERNAL' : '👤 EXTERNAL'}
+                <span class="customer-type-badge internal-badge">
+                  🏢 INTERNAL
                 </span>
               </div>
+              ` : ''}
               
               <div class="customer-row">
                 <span class="customer-label">Name:</span>
@@ -1962,17 +2001,16 @@ const Bill = () => {
                 <span>₹${subtotal.toFixed(2)}</span>
               </div>
               
-              ${discount > 0 ? `
+              ${discountAmount > 0 ? `
               <div class="summary-row">
                 <span>Discount (${discount}${discountType === 'percentage' ? '%' : '₹'}):</span>
                 <span>-₹${discountAmount.toFixed(2)}</span>
               </div>
-              ` : ''}
-              
               <div class="summary-row">
                 <span>After Discount:</span>
                 <span>₹${(subtotal - discountAmount).toFixed(2)}</span>
               </div>
+              ` : ''}
               
               ${tax > 0 ? `
               <div class="summary-row">
@@ -2070,12 +2108,19 @@ const Bill = () => {
       return;
     }
 
-    // Save to database first
-    const savedData = await saveBillToDatabase();
+    // Save to database first if not already saved
+    const savedData = billSaved ? { billNumber } : await saveBillToDatabase();
 
     if (savedData) {
       // Then download the bill
       downloadBill();
+
+      // If no phone number (no WhatsApp share needed), auto-reset for next customer
+      if (!customerPhone.trim()) {
+        clearBill(false);
+        setSuccess('Bill downloaded & ready for next customer!');
+        setTimeout(() => setSuccess(''), 4000);
+      }
     }
   };
 
@@ -2088,8 +2133,8 @@ const Bill = () => {
       return;
     }
 
-    // Save to database first
-    const savedData = await saveBillToDatabase();
+    // Save to database first if not already saved
+    const savedData = billSaved ? { billNumber } : await saveBillToDatabase();
 
     if (savedData) {
       // Then print
@@ -2251,10 +2296,8 @@ const Bill = () => {
                   display: none !important;
                 }
                 
-                .payment-section {
-                  display: none !important;
-                }
-                
+                .no-print,
+                .payment-section,
                 .discount-section {
                   display: none !important;
                 }
@@ -2290,6 +2333,13 @@ const Bill = () => {
           </html>
         `);
         printWindow.document.close();
+
+        // If no phone number (no WhatsApp share needed), auto-reset for next customer
+        if (!customerPhone.trim()) {
+          clearBill(false);
+          setSuccess('Bill printed & ready for next customer!');
+          setTimeout(() => setSuccess(''), 4000);
+        }
       } else {
         setError('Pop-up blocked! Please allow pop-ups for this site to print.');
         setTimeout(() => setError(''), 3000);
@@ -2488,7 +2538,7 @@ const Bill = () => {
     return doc;
   };
 
-  // Handle WhatsApp share — generate PDF download + open WhatsApp
+  // Handle WhatsApp share — upload PDF for link + open WhatsApp (no auto-download)
 const handleWhatsAppShare = async () => {
 
   if (!customerPhone) {
@@ -2510,39 +2560,69 @@ const handleWhatsAppShare = async () => {
       currentBillNumber = savedData.billNumber;
       setBillSaved(true);
     } else {
-      setError('Bill could not be saved, but you can still share via WhatsApp.');
-      setTimeout(() => setError(''), 3000);
+      // Clear save error so WhatsApp share proceeds smoothly without red error banner
+      setError('');
     }
   }
 
-  // ----- Generate & download PDF locally -----
-  const doc = generateBillPDF(currentBillNumber);
-  const fileName = `Bill_${currentBillNumber}.pdf`;
-  doc.save(fileName);
+  // ----- Generate PDF and upload to server to get a downloadable link -----
+  const safeBillNo = (currentBillNumber || 'bill').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const fileName = `Bill_${safeBillNo}.pdf`;
+  let pdfUrl = `${BASE_URL}/bill/${fileName}`;
+  try {
+    const doc = generateBillPDF(currentBillNumber);
+    const pdfBlob = doc.output('blob');
+    const formData = new FormData();
+    formData.append('pdf', pdfBlob, fileName);
+    formData.append('billNumber', currentBillNumber || 'bill');
+
+    const uploadRes = await api.post('/billing/bills/upload-pdf', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    if (uploadRes.data?.pdfPath) {
+      pdfUrl = `${BASE_URL}${uploadRes.data.pdfPath}`;
+    }
+  } catch (uploadErr) {
+    console.error('Error uploading bill PDF for link:', uploadErr);
+  }
 
   // ----- Build WhatsApp message -----
   const cleanPhone = customerPhone.replace(/\D/g, '');
   const whatsappNumber = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
   const due = calculateDue();
+  const billDetailsBlock = [
+    `Bill No        : ${currentBillNumber || '—'}`,
+    `Date           : ${formatDateTime(new Date())}`,
+    `Total Amount   : Rs.${calculateTotal().toFixed(2)}`,
+    `Payment Status : ${paymentStatus?.toUpperCase() || '—'}`,
+    ...(due > 0 ? [`Balance Due    : Rs.${due.toFixed(2)}`] : []),
+  ];
   const msgLines = [
     `Hello ${customerName || 'Customer'},`,
     '',
     'Thank you for shopping at *Avva Inventory*!',
     '',
-    `*Bill No:* ${currentBillNumber || '—'}`,
-    `*Date:* ${formatDateTime(new Date())}`,
-    `*Total Amount:* Rs.${calculateTotal().toFixed(2)}`,
-    `*Payment Status:* ${paymentStatus?.toUpperCase() || '—'}`,
-    ...(due > 0 ? [`*Balance Due:* Rs.${due.toFixed(2)}`] : []),
+    '```',
+    ...billDetailsBlock,
+    '```',
     '',
-    '📄 PDF bill has been downloaded to your device.',
+    'If you need the bill, click this link to download:',
+    pdfUrl,
+    '',
     'For any queries, contact us at Avva Inventory.',
   ];
   const encodedMessage = encodeURIComponent(msgLines.join('\n'));
   const waUrl = `https://api.whatsapp.com/send?phone=${whatsappNumber}&text=${encodedMessage}`;
   window.open(waUrl, '_blank');
 
-  setSuccess('PDF bill downloaded and WhatsApp opened.');
+  // Auto-reset to a fresh New Bill for the next customer
+  clearBill(false);
+
+  setSuccess(
+    pdfUrl
+      ? 'WhatsApp opened with bill & PDF link. Ready for next bill!'
+      : 'WhatsApp opened with bill details. Ready for next bill!'
+  );
   setTimeout(() => setSuccess(''), 6000);
 };
 
@@ -2882,8 +2962,8 @@ const handleWhatsAppShare = async () => {
             id="billPaper"
             ref={billPaperRef}
           >
-            <div className="bill-header">
-              <img src="/avva-logo.jpeg" alt="Avva Inventory Logo" style={{ maxWidth: '100px', marginBottom: '5px', display: 'block', marginLeft: 'auto', marginRight: 'auto' }} />
+            <div className="bill-header" style={baseStyles.billHeader}>
+              <img src="/avva-logo.jpeg" alt="Avva Inventory Logo" style={{ maxWidth: '88px', marginBottom: '6px', display: 'block', marginLeft: 'auto', marginRight: 'auto', borderRadius: '4px' }} />
               <h1 style={baseStyles.billHeaderH1}>{shopDetails.name}</h1>
               <p style={baseStyles.billHeaderP}>{shopDetails.address}</p>
               <p style={baseStyles.billHeaderP}>{shopDetails.city}</p>
@@ -2891,7 +2971,7 @@ const handleWhatsAppShare = async () => {
               {shopDetails.gst && <p style={baseStyles.billHeaderP}>GST: {shopDetails.gst}</p>}
             </div>
 
-            <div className="bill-info">
+            <div className="bill-info" style={baseStyles.billInfo}>
               <div style={baseStyles.billInfoRow}>
                 <span>Bill No:</span>
                 <span style={baseStyles.billNumber}>{billNumber}</span>
@@ -2906,18 +2986,23 @@ const handleWhatsAppShare = async () => {
               </div>
             </div>
 
-            <div className="customer-section">
-              <div style={baseStyles.customerRow}>
-                <span style={baseStyles.customerLabel}>Customer Type:</span>
-                <span
-                  style={{
-                    ...baseStyles.customerTypeBadge,
-                    ...(customerType === 'internal' ? baseStyles.internalBadge : baseStyles.externalBadge)
-                  }}
-                >
-                  {customerType === 'internal' ? '🏢 INTERNAL' : '👤 EXTERNAL'}
-                </span>
+            <div className="customer-section" style={baseStyles.customerSection}>
+              <div style={{ fontSize: '9px', fontWeight: '700', color: '#64748b', letterSpacing: '0.8px', textTransform: 'uppercase', marginBottom: '6px' }}>
+                Bill To
               </div>
+              {customerType === 'internal' && (
+                <div style={baseStyles.customerRow}>
+                  <span style={baseStyles.customerLabel}>Customer Type:</span>
+                  <span
+                    style={{
+                      ...baseStyles.customerTypeBadge,
+                      ...baseStyles.internalBadge
+                    }}
+                  >
+                    🏢 INTERNAL
+                  </span>
+                </div>
+              )}
 
               <div style={baseStyles.customerRow}>
                 <span style={baseStyles.customerLabel}>Name:</span>
@@ -2926,7 +3011,7 @@ const handleWhatsAppShare = async () => {
 
               {customerPhone && (
                 <div style={baseStyles.customerRow}>
-                  <span style={{ ...baseStyles.customerLabel, color: '#007bff' }}>Phone Number:</span>
+                  <span style={baseStyles.customerLabel}>Phone Number:</span>
                   <span style={baseStyles.customerValue}>{customerPhone}</span>
                 </div>
               )}
@@ -3087,12 +3172,12 @@ const handleWhatsAppShare = async () => {
               )}
             </div>
 
-            <div className="bill-items">
-              <div className="bill-items-header">
+            <div className="bill-items" style={baseStyles.billItems}>
+              <div className="bill-items-header" style={baseStyles.billItemsHeader}>
                 <span>Item</span>
-                <span>Price</span>
-                <span>Qty</span>
-                <span>Total</span>
+                <span style={{ textAlign: 'right' }}>Price</span>
+                <span style={{ textAlign: 'center' }}>Qty</span>
+                <span style={{ textAlign: 'right' }}>Total</span>
               </div>
               <div>
                 {activeProducts.length === 0 ? (
@@ -3100,51 +3185,64 @@ const handleWhatsAppShare = async () => {
                     <span>--- No items in bill ---</span>
                   </div>
                 ) : (
-                  activeProducts.map(product => (
-                    <div key={product.id} className="bill-item">
+                  activeProducts.map((product, idx) => (
+                    <div
+                      key={product.id}
+                      className="bill-item"
+                      style={{
+                        ...baseStyles.billItem,
+                        background: idx % 2 === 1 ? '#f8fafc' : '#ffffff',
+                      }}
+                    >
                       <span style={baseStyles.billItemName}>
-                        {product.name.length > 12
-                          ? product.name.substring(0, 10) + '...'
-                          : product.name
-                        }
+                        <span style={{ fontWeight: '600', color: '#0f172a' }}>
+                          {product.name.length > 14
+                            ? product.name.substring(0, 12) + '...'
+                            : product.name
+                          }
+                        </span>
                         {product.model && (
                           <small style={baseStyles.billItemSmall}>{product.model}</small>
                         )}
                       </span>
-                      <span>₹{product.sellPrice}</span>
-                      <span>{product.quantity}</span>
-                      <span>₹{product.total.toFixed(2)}</span>
+                      <span style={{ textAlign: 'right' }}>₹{product.sellPrice}</span>
+                      <span style={{ textAlign: 'center' }}>{product.quantity}</span>
+                      <span style={{ textAlign: 'right', fontWeight: 'bold' }}>₹{product.total.toFixed(2)}</span>
                     </div>
                   ))
                 )}
               </div>
             </div>
 
-            <div className="bill-summary">
-              <div className="summary-row">
+            <div className="bill-summary" style={baseStyles.billSummary}>
+              <div className="summary-row" style={baseStyles.summaryRow}>
                 <span>Subtotal:</span>
                 <span>₹{subtotal.toFixed(2)}</span>
               </div>
 
-              <div className="summary-row">
-                <span>
-                  Discount
-                  {discount > 0 && (
-                    <span style={{ fontSize: '8px', color: '#666' }}>
-                      {' '}({discount}{discountType === 'percentage' ? '%' : '₹'})
+              {discountAmount > 0 && (
+                <>
+                  <div className="summary-row" style={baseStyles.summaryRow}>
+                    <span>
+                      Discount
+                      {discount > 0 && (
+                        <span style={{ fontSize: '8px', color: '#666' }}>
+                          {' '}({discount}{discountType === 'percentage' ? '%' : '₹'})
+                        </span>
+                      )}:
                     </span>
-                  )}:
-                </span>
-                <span>-₹{discountAmount.toFixed(2)}</span>
-              </div>
+                    <span style={{ color: '#dc2626' }}>-₹{discountAmount.toFixed(2)}</span>
+                  </div>
 
-              <div className="summary-row">
-                <span>After Discount:</span>
-                <span>₹{(subtotal - discountAmount).toFixed(2)}</span>
-              </div>
+                  <div className="summary-row" style={baseStyles.summaryRow}>
+                    <span>After Discount:</span>
+                    <span>₹{(subtotal - discountAmount).toFixed(2)}</span>
+                  </div>
+                </>
+              )}
 
               {tax > 0 && (
-                <div className="summary-row">
+                <div className="summary-row" style={baseStyles.summaryRow}>
                   <span>
                     Tax
                     {tax > 0 && (
@@ -3157,13 +3255,13 @@ const handleWhatsAppShare = async () => {
                 </div>
               )}
 
-              <div className="summary-row summary-row-total">
+              <div className="summary-row summary-row-total" style={{ ...baseStyles.summaryRow, ...baseStyles.summaryRowTotal }}>
                 <span>Total:</span>
                 <span>₹{total.toFixed(2)}</span>
               </div>
             </div>
 
-            <div className="payment-section">
+            <div className="payment-section" style={baseStyles.paymentSection}>
               <div style={baseStyles.paymentRow}>
                 <span>Payment Method:</span>
                 <select
@@ -3318,7 +3416,7 @@ const handleWhatsAppShare = async () => {
               </button>
             </div>
 
-            <div className="bill-footer">
+            <div className="bill-footer" style={baseStyles.billFooter}>
               <p style={baseStyles.billFooterP}>Thank you for your purchase!</p>
               <p style={baseStyles.billFooterP}>Goods once sold not returnable</p>
               <p style={baseStyles.billFooterP}>** Computer generated bill **</p>

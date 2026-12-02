@@ -117,9 +117,13 @@ const Company = () => {
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;
+    let nextValue = value;
+    if (name === 'phone' || name === 'alternate_phone') {
+      nextValue = value.replace(/\D/g, '').slice(0, 10);
+    }
     setCompanyInfo(prev => ({
       ...prev,
-      [name]: type === 'checkbox' ? checked : (value === '' ? null : value)
+      [name]: type === 'checkbox' ? checked : (nextValue === '' ? null : nextValue)
     }));
   };
 
@@ -186,6 +190,14 @@ const Company = () => {
     }
     if (!companyInfo.phone || !companyInfo.phone.trim()) {
       showNotification('Please fill in Phone Number', 'error');
+      return;
+    }
+    if (!/^\d{10}$/.test(companyInfo.phone.trim())) {
+      showNotification('Phone Number must be exactly 10 digits', 'error');
+      return;
+    }
+    if (companyInfo.alternate_phone && companyInfo.alternate_phone.trim() && !/^\d{10}$/.test(companyInfo.alternate_phone.trim())) {
+      showNotification('Alternate Phone Number must be exactly 10 digits', 'error');
       return;
     }
     
@@ -276,8 +288,8 @@ const Company = () => {
       // Basic Information
       name: company.name || '',
       address: company.address || '',
-      phone: company.phone || '',
-      alternate_phone: company.alternate_phone || '',
+      phone: (company.phone || '').replace(/\D/g, '').slice(-10),
+      alternate_phone: (company.alternate_phone || '').replace(/\D/g, '').slice(-10),
       email: company.email || '',
       
       // GST Information
@@ -322,8 +334,8 @@ const Company = () => {
       // Basic Information
       name: company.name || '',
       address: company.address || '',
-      phone: company.phone || '',
-      alternate_phone: company.alternate_phone || '',
+      phone: (company.phone || '').replace(/\D/g, '').slice(-10),
+      alternate_phone: (company.alternate_phone || '').replace(/\D/g, '').slice(-10),
       email: company.email || '',
       
       // GST Information
@@ -822,10 +834,12 @@ const Company = () => {
                         <label>Phone {!isViewing && '*'}</label>
                         <input
                           type="tel"
+                          inputMode="numeric"
                           name="phone"
-                          value={companyInfo.phone}
+                          value={companyInfo.phone || ''}
                           onChange={handleInputChange}
-                          placeholder="Enter phone number"
+                          placeholder="10 digit phone number"
+                          maxLength={10}
                           required
                           disabled={isViewing}
                           className={isViewing ? 'readonly-input' : ''}
@@ -836,10 +850,12 @@ const Company = () => {
                         <label>Alternate Phone</label>
                         <input
                           type="tel"
+                          inputMode="numeric"
                           name="alternate_phone"
-                          value={companyInfo.alternate_phone}
+                          value={companyInfo.alternate_phone || ''}
                           onChange={handleInputChange}
-                          placeholder="Enter alternate phone"
+                          placeholder="10 digit alternate phone"
+                          maxLength={10}
                           disabled={isViewing}
                           className={isViewing ? 'readonly-input' : ''}
                         />
@@ -1731,7 +1747,9 @@ const Company = () => {
           display: flex;
           justify-content: center;
           align-items: center;
-          z-index: 1000;
+          padding: 20px;
+          box-sizing: border-box;
+          z-index: 9999;
           animation: fadeIn 0.2s ease;
         }
 

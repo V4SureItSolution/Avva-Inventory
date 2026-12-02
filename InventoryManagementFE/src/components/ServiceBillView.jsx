@@ -21,7 +21,8 @@ import {
   Wallet,
   CreditCard,
   Building2,
-  Layers
+  Layers,
+  Trash2
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -51,6 +52,8 @@ const ServiceBillView = () => {
   const [openDialog, setOpenDialog] = useState(false);
   const [dialogLoading, setDialogLoading] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(new Date());
+  const [deletingBillId, setDeletingBillId] = useState(null);
+  const [successMsg, setSuccessMsg] = useState('');
 
   const rowsPerPage = 10;
 
@@ -181,6 +184,35 @@ const ServiceBillView = () => {
       setError(err.response?.data?.error || 'Failed to fetch bill details');
     } finally {
       setDialogLoading(false);
+    }
+  };
+
+  // Delete a service bill
+  const handleDeleteBill = async (bill) => {
+    const id = bill?.id;
+    if (!id) return;
+    const label = bill.billNumber || `#${id}`;
+    if (!window.confirm(`Are you sure you want to delete service bill ${label}?`)) {
+      return;
+    }
+
+    setDeletingBillId(id);
+    setError(null);
+    try {
+      await api.delete(`/service-bills/${id}`);
+      setBills((prev) => prev.filter((b) => b.id !== id));
+      setTotalBills((prev) => Math.max(0, prev - 1));
+      if (selectedBill?.bill?.id === id) {
+        setOpenDialog(false);
+        setSelectedBill(null);
+      }
+      setSuccessMsg(`Service bill ${label} deleted successfully.`);
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch (err) {
+      console.error('Error deleting service bill:', err);
+      setError(err.response?.data?.error || 'Failed to delete service bill');
+    } finally {
+      setDeletingBillId(null);
     }
   };
 
@@ -712,7 +744,7 @@ const ServiceBillView = () => {
       background: 'linear-gradient(145deg, #1e293b, #0f172a)',
       borderRadius: '14px',
       border: '1px solid #334155',
-      overflow: 'hidden',
+      overflowX: 'auto',
       boxShadow: '0 12px 30px rgba(0, 0, 0, 0.3)',
       marginBottom: '20px',
     },
@@ -1016,6 +1048,27 @@ const ServiceBillView = () => {
         </div>
       </div>
 
+      {/* Success alert */}
+      {successMsg && (
+        <div
+          style={{
+            backgroundColor: 'rgba(16, 185, 129, 0.15)',
+            border: '1px solid rgba(16, 185, 129, 0.35)',
+            color: '#34d399',
+            padding: '12px 16px',
+            borderRadius: '10px',
+            marginBottom: '16px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            fontSize: '13px',
+            fontWeight: '600',
+          }}
+        >
+          <span>✅ {successMsg}</span>
+        </div>
+      )}
+
       {/* Error alert */}
       {error && (
         <div
@@ -1210,6 +1263,34 @@ const ServiceBillView = () => {
                             }}
                           >
                             <Printer size={15} />
+                          </button>
+
+                          <button
+                            style={{
+                              ...styles.actionBtn,
+                              marginRight: 0,
+                              opacity: deletingBillId === bill.id ? 0.6 : 1,
+                              cursor: deletingBillId === bill.id ? 'wait' : 'pointer',
+                            }}
+                            onClick={() => handleDeleteBill(bill)}
+                            title="Delete Service Bill"
+                            disabled={deletingBillId === bill.id}
+                            onMouseEnter={(e) => {
+                              if (deletingBillId !== bill.id) {
+                                e.currentTarget.style.color = '#f87171';
+                                e.currentTarget.style.borderColor = '#ef4444';
+                              }
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.color = '#cbd5e1';
+                              e.currentTarget.style.borderColor = '#334155';
+                            }}
+                          >
+                            {deletingBillId === bill.id ? (
+                              <RefreshCw size={15} style={{ animation: 'spin 1s linear infinite' }} />
+                            ) : (
+                              <Trash2 size={15} />
+                            )}
                           </button>
                         </td>
                       </tr>
@@ -1643,6 +1724,20 @@ const ServiceBillView = () => {
               >
                 <FileText size={15} />
                 Backend PDF
+              </button>
+              <button
+                style={{
+                  ...styles.btn,
+                  background: '#ef4444',
+                  color: '#ffffff',
+                  opacity: deletingBillId === selectedBill?.bill?.id ? 0.6 : 1,
+                  cursor: deletingBillId === selectedBill?.bill?.id ? 'wait' : 'pointer',
+                }}
+                onClick={() => selectedBill?.bill && handleDeleteBill(selectedBill.bill)}
+                disabled={deletingBillId === selectedBill?.bill?.id}
+              >
+                <Trash2 size={15} />
+                {deletingBillId === selectedBill?.bill?.id ? 'Deleting...' : 'Delete'}
               </button>
               <button
                 style={{ ...styles.btn, ...styles.btnSecondary }}

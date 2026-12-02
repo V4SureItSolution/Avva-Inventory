@@ -1,4 +1,6 @@
-from flask import Blueprint, request, jsonify, make_response
+from flask import Blueprint, request, jsonify, make_response, send_from_directory, current_app
+from werkzeug.utils import secure_filename
+import os
 from app.models.billing import Bill, BillItem, Payment
 from app.models.product import Product
 from app.models.current_company import Company
@@ -830,37 +832,64 @@ def update_bill_payment(bill_id):
         return jsonify({"error": str(e)}), 400
 
 
+def _delete_bill_record(bill):
+    """Restore uncompleted item stock and delete bill with related payments and service items."""
+    for item in bill.items:
+        if item.item_status != 'completed':
+            product = Product.query.get(item.product_id)
+            if product:
+                product.quantity += item.quantity
+
+    for payment in list(bill.payments):
+        db.session.delete(payment)
+
+    from app.models.service import ServiceBillItem
+    ServiceBillItem.query.filter_by(bill_id=bill.id).delete()
+
+    db.session.delete(bill)
+
+
 # ------------------ CANCEL/REFUND BILL ------------------
 @billing_bp.route("/billing/bills/<int:bill_id>/cancel", methods=["POST"])
 def cancel_bill(bill_id):
     """Cancel a bill and restore stock"""
     try:
-        bill = Bill.query.get_or_404(bill_id)
-        
-        # Restore product quantities for items that are not completed
-        for item in bill.items:
-            if item.item_status != 'completed':
-                product = Product.query.get(item.product_id)
-                if product:
-                    product.quantity += item.quantity
-        
-        # Update payment status
-        for payment in bill.payments:
-            payment.status = 'refunded'
-        
-        # Delete bill (or mark as cancelled)
-        db.session.delete(bill)  # Or add a 'cancelled' field to Bill model
-        
+        bill = Bill.query.get(bill_id)
+        if not bill:
+            return jsonify({"error": "Bill not found"}), 404
+        _delete_bill_record(bill)
         db.session.commit()
-        
+
         return jsonify({
             'success': True,
             'message': 'Bill cancelled successfully'
         }), 200
-        
+
     except Exception as e:
         db.session.rollback()
         print(f"Cancel bill error: {str(e)}")
+        return jsonify({"error": str(e)}), 400
+
+
+# ------------------ DELETE BILL ------------------
+@billing_bp.route("/billing/bills/<int:bill_id>", methods=["DELETE"])
+def delete_bill(bill_id):
+    """Delete a bill from reports and restore uncompleted stock"""
+    try:
+        bill = Bill.query.get(bill_id)
+        if not bill:
+            return jsonify({"error": "Bill not found"}), 404
+        _delete_bill_record(bill)
+        db.session.commit()
+
+        return jsonify({
+            'success': True,
+            'message': 'Bill deleted successfully'
+        }), 200
+
+    except Exception as e:
+        db.session.rollback()
+        print(f"Delete bill error: {str(e)}")
         return jsonify({"error": str(e)}), 400
 
 
@@ -1310,3 +1339,54 @@ def check_product_warranty(product_id, bill_id):
     except Exception as e:
         print(f"Check warranty error: {str(e)}")
         return jsonify({'error': str(e)}), 500
+
+
+def _get_bills_upload_dir():
+    upload_dir = os.path.join(current_app.root_path, 'uploads', 'bills')
+    os.makedirs(upload_dir, exist_ok=True)
+    return upload_dir
+
+
+@billing_bp.route("/billing/bills/upload-pdf", methods=["POST"])
+def upload_bill_pdf():
+    """Store generated bill PDF so customers can download it via link."""
+    try:
+        if 'pdf' not in request.files:
+            return jsonify({'error': 'No PDF file provided'}), 400
+
+        pdf_file = request.files['pdf']
+        bill_number = request.form.get('billNumber', 'bill').strip()
+        safe_bill_no = secure_filename(bill_number) or 'bill'
+        filename = f"Bill_{safe_bill_no}.pdf"
+
+        upload_dir = _get_bills_upload_dir()
+        file_path = os.path.join(upload_dir, filename)
+        pdf_file.save(file_path)
+
+        return jsonify({
+            'success': True,
+            'filename': filename,
+            'pdfPath': f"/bill/{filename}"
+        }), 200
+    except Exception as e:
+        print(f"Upload bill PDF error: {str(e)}")
+        return jsonify({'error': str(e)}), 500
+
+
+@billing_bp.route("/billing/bills/pdf/<path:filename>", methods=["GET"])
+def download_bill_pdf(filename):
+    """Publicly serve stored bill PDF for customer download from WhatsApp link."""
+    try:
+        safe_name = secure_filename(filename)
+        if not safe_name:
+            return jsonify({'error': 'Invalid filename'}), 400
+        upload_dir = _get_bills_upload_dir()
+        return send_from_directory(
+            upload_dir,
+            safe_name,
+            as_attachment=True,
+            mimetype='application/pdf'
+        )
+    except Exception as e:
+        print(f"Download bill PDF error: {str(e)}")
+        return jsonify({'error': 'PDF not found'}), 404

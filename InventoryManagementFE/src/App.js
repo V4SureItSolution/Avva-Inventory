@@ -51,9 +51,13 @@ function Layout() {
   };
 
   const contentStyle = {
-    marginLeft: hideLayout ? "0" : isOpen ? "220px" : "70px",
+    marginLeft: hideLayout ? "0" : isOpen ? "230px" : "70px",
+    width: hideLayout ? "100%" : isOpen ? "calc(100% - 230px)" : "calc(100% - 70px)",
     padding: hideLayout ? "0" : "80px 20px 20px 20px",
     minHeight: "100vh",
+    minWidth: 0,
+    boxSizing: "border-box",
+    overflowX: "hidden",
     background: "#0f172a", // Solid dark background (no white)
     transition: "all 0.3s ease",
   };

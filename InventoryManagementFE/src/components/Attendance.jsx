@@ -1690,7 +1690,7 @@ const styles = {
     color: "#fff",
     fontWeight: "bold",
     boxShadow: "0 4px 15px rgba(0,0,0,0.4)",
-    zIndex: 1100
+    zIndex: 9999
   },
   modalOverlay: {
     position: "fixed",
@@ -1699,14 +1699,17 @@ const styles = {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    zIndex: 1000
+    padding: "20px",
+    boxSizing: "border-box",
+    zIndex: 9999
   },
   modalContent: {
     backgroundColor: "#1e293b",
     borderRadius: "16px",
     width: "90%",
     maxWidth: "500px",
-    overflow: "hidden",
+    maxHeight: "90vh",
+    overflowY: "auto",
     boxShadow: "0 10px 30px rgba(0,0,0,0.5)",
     border: "1px solid #334155"
   },

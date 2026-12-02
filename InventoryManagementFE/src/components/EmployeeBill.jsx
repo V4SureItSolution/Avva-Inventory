@@ -21,7 +21,8 @@ import {
   CreditCard,
   Wallet,
   Building2,
-  RotateCcw
+  RotateCcw,
+  Trash2
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -47,6 +48,8 @@ const EmployeeBill = () => {
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(new Date());
+  const [deletingBillId, setDeletingBillId] = useState(null);
+  const [successMsg, setSuccessMsg] = useState('');
   const refreshTimerRef = useRef(null);
 
   const rowsPerPage = 15;
@@ -80,6 +83,35 @@ const EmployeeBill = () => {
     }
     return {};
   }, [timeFilter, startDate, endDate]);
+
+  // Delete a sales bill
+  const handleDeleteBill = async (bill) => {
+    const id = bill?.id;
+    if (!id) return;
+    const label = bill.billNumber || bill.bill_number || `#${id}`;
+    if (!window.confirm(`Are you sure you want to delete bill ${label}?`)) {
+      return;
+    }
+
+    setDeletingBillId(id);
+    setError(null);
+    try {
+      await api.delete(`/billing/bills/${id}`);
+      setBills((prev) => prev.filter((b) => b.id !== id));
+      setTotalBills((prev) => Math.max(0, prev - 1));
+      if (selectedBill?.id === id) {
+        setDialogOpen(false);
+        setSelectedBill(null);
+      }
+      setSuccessMsg(`Bill ${label} deleted successfully.`);
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch (err) {
+      console.error('Error deleting bill:', err);
+      setError(err.response?.data?.error || 'Failed to delete bill');
+    } finally {
+      setDeletingBillId(null);
+    }
+  };
 
   // Fetch bills from backend
   const fetchBills = useCallback(async () => {
@@ -765,7 +797,7 @@ const EmployeeBill = () => {
       background: 'linear-gradient(145deg, #1e293b, #0f172a)',
       borderRadius: '14px',
       border: '1px solid #334155',
-      overflow: 'hidden',
+      overflowX: 'auto',
       boxShadow: '0 12px 30px rgba(0, 0, 0, 0.3)',
       marginBottom: '20px',
     },
@@ -1127,6 +1159,25 @@ const EmployeeBill = () => {
         </div>
       </div>
 
+      {/* Success message */}
+      {successMsg && (
+        <div style={{
+          backgroundColor: 'rgba(16, 185, 129, 0.15)',
+          border: '1px solid rgba(16, 185, 129, 0.35)',
+          color: '#34d399',
+          padding: '12px 16px',
+          borderRadius: '10px',
+          marginBottom: '16px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          fontSize: '13px',
+          fontWeight: '600',
+        }}>
+          <span>✅ {successMsg}</span>
+        </div>
+      )}
+
       {/* Error message */}
       {error && (
         <div style={{
@@ -1299,6 +1350,33 @@ const EmployeeBill = () => {
                           onMouseLeave={(e) => { e.currentTarget.style.color = '#cbd5e1'; e.currentTarget.style.borderColor = '#334155'; }}
                         >
                           <Printer size={15} />
+                        </button>
+                        <button
+                          style={{
+                            ...styles.actionBtn,
+                            marginRight: 0,
+                            opacity: deletingBillId === bill.id ? 0.6 : 1,
+                            cursor: deletingBillId === bill.id ? 'wait' : 'pointer',
+                          }}
+                          onClick={() => handleDeleteBill(bill)}
+                          title="Delete Bill"
+                          disabled={deletingBillId === bill.id}
+                          onMouseEnter={(e) => {
+                            if (deletingBillId !== bill.id) {
+                              e.currentTarget.style.color = '#f87171';
+                              e.currentTarget.style.borderColor = '#ef4444';
+                            }
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.color = '#cbd5e1';
+                            e.currentTarget.style.borderColor = '#334155';
+                          }}
+                        >
+                          {deletingBillId === bill.id ? (
+                            <RefreshCw size={15} style={{ animation: 'spin 1s linear infinite' }} />
+                          ) : (
+                            <Trash2 size={15} />
+                          )}
                         </button>
                       </td>
                     </tr>
@@ -1591,6 +1669,20 @@ const EmployeeBill = () => {
               >
                 <Printer size={15} />
                 Print Bill
+              </button>
+              <button
+                style={{
+                  ...styles.btn,
+                  background: '#ef4444',
+                  color: '#ffffff',
+                  opacity: deletingBillId === selectedBill?.id ? 0.6 : 1,
+                  cursor: deletingBillId === selectedBill?.id ? 'wait' : 'pointer',
+                }}
+                onClick={() => handleDeleteBill(selectedBill)}
+                disabled={deletingBillId === selectedBill?.id}
+              >
+                <Trash2 size={15} />
+                {deletingBillId === selectedBill?.id ? 'Deleting...' : 'Delete'}
               </button>
               <button
                 style={{ ...styles.btn, ...styles.btnSecondary }}

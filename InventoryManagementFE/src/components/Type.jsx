@@ -752,7 +752,9 @@ export default function ItemsByTypePage() {
       display: 'flex',
       justifyContent: 'center',
       alignItems: 'center',
-      zIndex: 1000,
+      padding: '20px',
+      boxSizing: 'border-box',
+      zIndex: 9999,
     },
     modalContent: {
       backgroundColor: '#1f2937',
