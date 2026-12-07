@@ -6,6 +6,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatDate, formatTime, formatDateTime, parseDateTime } from '../utils/dateUtils';
 import { leftAlignWorksheet } from '../utils/exportUtils';
+import { ActionButton, ActionGroup } from './ActionButtons';
 import { 
   Search, 
   Eye, 
@@ -2225,7 +2226,7 @@ const VisitBillPage = () => {
               <th style={styles.th}>Paid</th>
               <th style={styles.th}>Due</th>
               <th style={styles.th}>Payment</th>
-              <th style={styles.th}>Actions</th>
+              <th style={{ ...styles.th, textAlign: 'center' }}>ACTIONS</th>
             </tr>
           </thead>
           <tbody>
@@ -2370,109 +2371,66 @@ const VisitBillPage = () => {
                         <span style={{textTransform: 'capitalize'}}>{bill.paymentMethod}</span>
                       </div>
                     </td>
-                    <td style={styles.td}>
-                      <button
-                        style={{...styles.actionButton, backgroundColor: '#3b82f6', color: 'white', marginRight: '4px'}}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          fetchBillDetails(bill.id);
-                        }}
-                        title="View Details"
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.backgroundColor = '#2563eb';
-                          e.currentTarget.style.transform = 'scale(1.05)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.backgroundColor = '#3b82f6';
-                          e.currentTarget.style.transform = 'scale(1)';
-                        }}
-                      >
-                        <Eye size={14} />
-                      </button>
-                      <button
-                        style={{...styles.actionButton, backgroundColor: '#059669', color: 'white', marginRight: '4px'}}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handlePrintBill(bill);
-                        }}
-                        title="Print Bill"
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.backgroundColor = '#047857';
-                          e.currentTarget.style.transform = 'scale(1.05)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.backgroundColor = '#059669';
-                          e.currentTarget.style.transform = 'scale(1)';
-                        }}
-                      >
-                        <Printer size={14} />
-                      </button>
-                      <button
-                        style={{
-                          ...styles.whatsappButton,
-                          opacity: whatsappStatus[bill.id] === 'sending' ? 0.7 : 1,
-                          cursor: whatsappStatus[bill.id] === 'sending' ? 'wait' : 'pointer',
-                          backgroundColor: whatsappStatus[bill.id] === 'sent' ? '#059669' : '#25D366'
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleWhatsAppShare(bill);
-                        }}
-                        title="Share on WhatsApp"
-                        disabled={whatsappStatus[bill.id] === 'sending'}
-                        onMouseEnter={(e) => {
-                          if (!whatsappStatus[bill.id]) {
-                            e.currentTarget.style.backgroundColor = '#128C7E';
-                            e.currentTarget.style.transform = 'scale(1.05)';
+                    <td style={{ ...styles.td, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                      <ActionGroup>
+                        <ActionButton
+                          variant="view"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            fetchBillDetails(bill.id);
+                          }}
+                          title="View Details"
+                        >
+                          <Eye size={15} />
+                        </ActionButton>
+                        <ActionButton
+                          variant="print"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handlePrintBill(bill);
+                          }}
+                          title="Print Bill"
+                        >
+                          <Printer size={15} />
+                        </ActionButton>
+                        <ActionButton
+                          variant="whatsapp"
+                          loading={whatsappStatus[bill.id] === 'sending'}
+                          style={
+                            whatsappStatus[bill.id] === 'sent'
+                              ? { color: '#34d399', borderColor: '#059669' }
+                              : undefined
                           }
-                        }}
-                        onMouseLeave={(e) => {
-                          if (!whatsappStatus[bill.id]) {
-                            e.currentTarget.style.backgroundColor = '#25D366';
-                            e.currentTarget.style.transform = 'scale(1)';
-                          }
-                        }}
-                      >
-                        {whatsappStatus[bill.id] === 'sending' ? (
-                          <RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} />
-                        ) : whatsappStatus[bill.id] === 'sent' ? (
-                          <CheckCircle size={14} />
-                        ) : (
-                          <MessageCircle size={14} />
-                        )}
-                      </button>
-                      <button
-                        style={{
-                          ...styles.actionButton,
-                          backgroundColor: '#ef4444',
-                          color: 'white',
-                          marginLeft: '4px',
-                          opacity: deletingBillId === bill.id ? 0.6 : 1,
-                          cursor: deletingBillId === bill.id ? 'wait' : 'pointer',
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteBill(bill);
-                        }}
-                        title="Delete Bill"
-                        disabled={deletingBillId === bill.id}
-                        onMouseEnter={(e) => {
-                          if (deletingBillId !== bill.id) {
-                            e.currentTarget.style.backgroundColor = '#dc2626';
-                            e.currentTarget.style.transform = 'scale(1.05)';
-                          }
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.backgroundColor = '#ef4444';
-                          e.currentTarget.style.transform = 'scale(1)';
-                        }}
-                      >
-                        {deletingBillId === bill.id ? (
-                          <RefreshCw size={14} style={{ animation: 'spin 1s linear infinite' }} />
-                        ) : (
-                          <Trash2 size={14} />
-                        )}
-                      </button>
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleWhatsAppShare(bill);
+                          }}
+                          title="Share on WhatsApp"
+                        >
+                          {whatsappStatus[bill.id] === 'sending' ? (
+                            <RefreshCw size={15} style={{ animation: 'spin 1s linear infinite' }} />
+                          ) : whatsappStatus[bill.id] === 'sent' ? (
+                            <CheckCircle size={15} />
+                          ) : (
+                            <MessageCircle size={15} />
+                          )}
+                        </ActionButton>
+                        <ActionButton
+                          variant="delete"
+                          loading={deletingBillId === bill.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteBill(bill);
+                          }}
+                          title="Delete Bill"
+                        >
+                          {deletingBillId === bill.id ? (
+                            <RefreshCw size={15} style={{ animation: 'spin 1s linear infinite' }} />
+                          ) : (
+                            <Trash2 size={15} />
+                          )}
+                        </ActionButton>
+                      </ActionGroup>
                     </td>
                   </tr>
                 );

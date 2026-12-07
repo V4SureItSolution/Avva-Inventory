@@ -3,12 +3,13 @@ import React, { useEffect, useState, useRef } from "react";
 import { 
   Plus, Download, Upload, Trash2, Save, Search, RefreshCw, 
   X, CheckCircle, Clock, ChevronLeft, ChevronRight,
-  Edit, Hash
+  Edit, Eye, Hash
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
 import { formatDate } from "../utils/dateUtils";
 import { leftAlignWorksheet } from "../utils/exportUtils";
+import { ActionButton, ActionGroup } from "./ActionButtons";
 
 const API_URL = "http://localhost:5000/api/products";
 const SUPPLIER_API_URL = "http://localhost:5000/api";
@@ -24,6 +25,10 @@ export default function ItemsPage() {
   // Edit modal state
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+
+  // View modal state
+  const [showViewModal, setShowViewModal] = useState(false);
+  const [viewingItem, setViewingItem] = useState(null);
   
   // Import modal state
   const [showImportModal, setShowImportModal] = useState(false);
@@ -472,7 +477,12 @@ export default function ItemsPage() {
     );
   };
 
-  // ================= EDIT ITEM FUNCTIONS =================
+  // ================= VIEW & EDIT ITEM FUNCTIONS =================
+  const handleViewClick = (item) => {
+    setViewingItem(item);
+    setShowViewModal(true);
+  };
+
   const handleEditClick = (item) => {
     setEditingItem({ ...item });
     setShowEditModal(true);
@@ -527,9 +537,13 @@ export default function ItemsPage() {
       }
 
       if (!response.ok) {
-        const errorData = await response.json();
+        const errorData = await response.json().catch(() => ({}));
         console.error('API Error:', errorData);
-        throw new Error(errorData.errors ? errorData.errors.join(', ') : `Failed to ${editingItem.isNew ? 'create' : 'update'} product`);
+        throw new Error(
+          errorData.errors
+            ? errorData.errors.join(', ')
+            : (errorData.error || `Failed to ${editingItem.isNew ? 'create' : 'update'} product`)
+        );
       }
 
       const savedProduct = await response.json();
@@ -1324,6 +1338,100 @@ export default function ItemsPage() {
 
   return (
     <div style={styles.container}>
+      {/* View Item Modal */}
+      {showViewModal && viewingItem && (
+        <div
+          style={modalStyles.overlay}
+          onClick={() => {
+            setShowViewModal(false);
+            setViewingItem(null);
+          }}
+        >
+          <div style={modalStyles.content} onClick={(e) => e.stopPropagation()}>
+            <div style={modalStyles.modalHeader}>
+              <h2 style={modalStyles.modalTitle}>
+                <Eye size={20} style={{ marginRight: '8px', display: 'inline', color: '#60a5fa' }} />
+                Product Details
+              </h2>
+              <button
+                style={modalStyles.closeButton}
+                onClick={() => {
+                  setShowViewModal(false);
+                  setViewingItem(null);
+                }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '16px' }}>
+              <div style={modalStyles.readOnlyField}>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Product ID</div>
+                <div style={{ fontWeight: '600', color: '#f9fafb', fontFamily: 'monospace' }}>#{viewingItem.id}</div>
+              </div>
+              <div style={modalStyles.readOnlyField}>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Type / Category</div>
+                <div style={{ fontWeight: '600', color: '#f9fafb' }}>{viewingItem.type || '-'}</div>
+              </div>
+              <div style={modalStyles.readOnlyField}>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Product Name</div>
+                <div style={{ fontWeight: '600', color: '#f9fafb' }}>{viewingItem.name || '-'}</div>
+              </div>
+              <div style={modalStyles.readOnlyField}>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Model</div>
+                <div style={{ fontWeight: '600', color: '#f9fafb' }}>{viewingItem.model || '-'}</div>
+              </div>
+              <div style={modalStyles.readOnlyField}>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Warranty</div>
+                <div style={{ fontWeight: '600', color: '#f9fafb' }}>{viewingItem.watts || '-'}</div>
+              </div>
+              <div style={modalStyles.readOnlyField}>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Quantity</div>
+                <div style={{ fontWeight: '600', color: '#f9fafb' }}>{viewingItem.quantity ?? 0}</div>
+              </div>
+              <div style={modalStyles.readOnlyField}>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Buy Price (₹)</div>
+                <div style={{ fontWeight: '600', color: '#f9fafb' }}>₹{parseFloat(viewingItem.buyPrice || 0).toFixed(2)}</div>
+              </div>
+              <div style={modalStyles.readOnlyField}>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Sell Price (₹)</div>
+                <div style={{ fontWeight: '600', color: '#34d399' }}>₹{parseFloat(viewingItem.sellPrice || 0).toFixed(2)}</div>
+              </div>
+            </div>
+
+            <div style={modalStyles.formGroup}>
+              <label style={modalStyles.label}>Total Amount (₹)</label>
+              <div style={{ ...modalStyles.readOnlyField, fontWeight: '700', color: '#38bdf8', fontSize: '16px' }}>
+                ₹{parseFloat(viewingItem.amount || 0).toFixed(2)}
+              </div>
+            </div>
+
+            <div style={modalStyles.modalFooter}>
+              <button
+                style={{ ...styles.button }}
+                onClick={() => {
+                  setShowViewModal(false);
+                  setViewingItem(null);
+                }}
+              >
+                Close
+              </button>
+              <button
+                style={{ ...styles.button, ...styles.primaryButton }}
+                onClick={() => {
+                  const itemToEdit = viewingItem;
+                  setShowViewModal(false);
+                  setViewingItem(null);
+                  handleEditClick(itemToEdit);
+                }}
+              >
+                <Edit size={15} /> Edit Product
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Edit Item Modal */}
       {showEditModal && editingItem && (
         <div style={modalStyles.overlay}>
@@ -1651,7 +1759,7 @@ export default function ItemsPage() {
                             <th style={{ backgroundColor: '#374151', padding: '10px', textAlign: 'left', color: '#f3f4f6' }}>Price</th>
                             <th style={{ backgroundColor: '#374151', padding: '10px', textAlign: 'left', color: '#f3f4f6' }}>Total</th>
                             <th style={{ backgroundColor: '#374151', padding: '10px', textAlign: 'left', color: '#f3f4f6' }}>Status</th>
-                            <th style={{ backgroundColor: '#374151', padding: '10px', textAlign: 'left', color: '#f3f4f6' }}>Action</th>
+                            <th style={{ backgroundColor: '#374151', padding: '10px', textAlign: 'center', color: '#f3f4f6' }}>ACTION</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1673,15 +1781,15 @@ export default function ItemsPage() {
                                   {item.item_status}
                                 </span>
                               </td>
-                              <td style={{ padding: '10px', borderBottom: '1px solid #374151' }}>
+                              <td style={{ padding: '10px', borderBottom: '1px solid #374151', textAlign: 'center' }}>
                                 {item.item_status === 'pending' && (
-                                  <button
-                                    style={{ backgroundColor: '#6366f1', color: '#fff', border: 'none', padding: '4px 8px', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}
+                                  <ActionButton
+                                    variant="complete"
                                     onClick={() => handleProcessBillItem(item.id, selectedBill.id)}
+                                    title="Complete Item"
                                   >
-                                    <CheckCircle size={14} style={{ marginRight: '4px', display: 'inline' }} />
-                                    Complete
-                                  </button>
+                                    <CheckCircle size={15} />
+                                  </ActionButton>
                                 )}
                               </td>
                             </tr>
@@ -1769,7 +1877,9 @@ export default function ItemsPage() {
           />
         </div>
         <span style={{ color: "#9ca3af", fontSize: "13px" }}>
-          {filteredItems.length} item(s) on this page
+          {search
+            ? `${filteredItems.length} ${filteredItems.length === 1 ? "item" : "items"}`
+            : `${totalItems} ${totalItems === 1 ? "item" : "items"}`}
         </span>
       </div>
 
@@ -1792,7 +1902,7 @@ export default function ItemsPage() {
                 <th style={styles.th}>Sell Price (₹)</th>
                 <th style={styles.th}>Quantity</th>
                 <th style={styles.th}>Amount (₹)</th>
-                <th style={styles.th}>Actions</th>
+                <th style={{ ...styles.th, textAlign: 'center' }}>ACTIONS</th>
               </tr>
             </thead>
 
@@ -1829,23 +1939,30 @@ export default function ItemsPage() {
                     
                     <td style={styles.td}>₹{parseFloat(item.amount || 0).toFixed(2)}</td>
                     
-                    <td style={styles.td}>
-                      <div style={styles.actionButtons}>
-                        <button
-                          style={styles.editButton}
+                    <td style={{ ...styles.td, textAlign: 'center' }}>
+                      <ActionGroup>
+                        <ActionButton
+                          variant="view"
+                          onClick={() => handleViewClick(item)}
+                          title="View"
+                        >
+                          <Eye size={15} />
+                        </ActionButton>
+                        <ActionButton
+                          variant="edit"
                           onClick={() => handleEditClick(item)}
                           title="Edit"
                         >
-                          <Edit size={16} />
-                        </button>
-                        <button
-                          style={styles.deleteButton}
+                          <Edit size={15} />
+                        </ActionButton>
+                        <ActionButton
+                          variant="delete"
                           onClick={() => handleDelete(item.id)}
                           title="Delete"
                         >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
+                          <Trash2 size={15} />
+                        </ActionButton>
+                      </ActionGroup>
                     </td>
                   </tr>
                 ))

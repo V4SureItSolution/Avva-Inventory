@@ -17,6 +17,7 @@ import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { leftAlignWorksheet } from "../utils/exportUtils";
+import { ActionButton, ActionGroup } from "./ActionButtons";
 
 const STATUS_OPTIONS = ["Planning", "In Progress", "Completed", "On Hold"];
 const PRIORITY_OPTIONS = ["Low", "Medium", "High", "Critical"];
@@ -597,7 +598,7 @@ export default function Planning() {
                 <th style={styles.th}>Priority</th>
                 <th style={styles.th}>Assigned To</th>
                 <th style={styles.th}>Due Date</th>
-                <th style={{ ...styles.th, textAlign: "right" }}>Actions</th>
+                <th style={{ ...styles.th, textAlign: "center" }}>ACTIONS</th>
               </tr>
             </thead>
             <tbody>
@@ -699,25 +700,23 @@ export default function Planning() {
                           <span style={{ color: "#64748b" }}>-</span>
                         )}
                       </td>
-                      <td style={{ ...styles.td, textAlign: "right", whiteSpace: "nowrap" }}>
-                        <div style={{ display: "inline-flex", gap: "6px" }}>
-                          <button
-                            style={{ ...styles.actionBtn, color: "#60a5fa", borderColor: "rgba(59, 130, 246, 0.3)" }}
+                      <td style={{ ...styles.td, textAlign: "center", whiteSpace: "nowrap" }}>
+                        <ActionGroup>
+                          <ActionButton
+                            variant="edit"
                             onClick={() => openEdit(item)}
                             title="Edit Architecture"
                           >
-                            <Edit size={13} />
-                            Edit
-                          </button>
-                          <button
-                            style={{ ...styles.actionBtn, color: "#f87171", borderColor: "rgba(248, 113, 113, 0.3)" }}
+                            <Edit size={15} />
+                          </ActionButton>
+                          <ActionButton
+                            variant="delete"
                             onClick={() => handleDelete(item.id)}
                             title="Delete Architecture"
                           >
-                            <Trash2 size={13} />
-                            Delete
-                          </button>
-                        </div>
+                            <Trash2 size={15} />
+                          </ActionButton>
+                        </ActionGroup>
                       </td>
                     </tr>
                   );

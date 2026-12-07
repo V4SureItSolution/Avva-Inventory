@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { CreditCard, Eye, Trash2 } from 'lucide-react';
 import { formatDate } from '../utils/dateUtils';
+import { ActionButton, ActionGroup } from './ActionButtons';
 
 const PaymentTracking = () => {
   // State for suppliers data
@@ -828,7 +830,7 @@ const PaymentTracking = () => {
                     <th style={styles.th}>Method</th>
                     <th style={styles.th}>Reference</th>
                     <th style={styles.th}>Notes</th>
-                    <th style={styles.th}>Actions</th>
+                    <th style={{ ...styles.th, textAlign: 'center' }}>ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -842,14 +844,17 @@ const PaymentTracking = () => {
                         <td style={styles.td}>{payment.payment_method}</td>
                         <td style={styles.td}>{payment.reference_number || '—'}</td>
                         <td style={styles.td}>{payment.notes || '—'}</td>
-                        <td style={styles.td}>
-                          <button
-                            onClick={() => deletePayment(payment.id)}
-                            style={{...styles.button, ...styles.buttonSmall, ...styles.deleteButton}}
-                            disabled={loading}
-                          >
-                            Delete
-                          </button>
+                        <td style={{ ...styles.td, textAlign: 'center' }}>
+                          <ActionGroup>
+                            <ActionButton
+                              variant="delete"
+                              onClick={() => deletePayment(payment.id)}
+                              disabled={loading}
+                              title="Delete Payment"
+                            >
+                              <Trash2 size={15} />
+                            </ActionButton>
+                          </ActionGroup>
                         </td>
                       </tr>
                     ))
@@ -954,7 +959,7 @@ const PaymentTracking = () => {
               <th style={styles.th}>Paid Amount</th>
               <th style={styles.th}>Remaining</th>
               <th style={styles.th}>Status</th>
-              <th style={styles.th}>Actions</th>
+              <th style={{ ...styles.th, textAlign: 'center' }}>ACTIONS</th>
             </tr>
           </thead>
           <tbody>
@@ -988,25 +993,29 @@ const PaymentTracking = () => {
                       {supplier.payment_status}
                     </span>
                   </td>
-                  <td style={styles.td}>
-                    <button
-                      onClick={() => {
-                        setSelectedSupplier(supplier);
-                        setShowPaymentPopup(true);
-                      }}
-                      style={{...styles.button, ...styles.buttonSmall}}
-                    >
-                      Record Payment
-                    </button>
-                    <button
-                      onClick={() => {
-                        setSelectedSupplier(supplier);
-                        setShowDetailsPopup(true);
-                      }}
-                      style={{...styles.button, ...styles.viewButton, ...styles.buttonSmall}}
-                    >
-                      View Details
-                    </button>
+                  <td style={{ ...styles.td, textAlign: 'center' }}>
+                    <ActionGroup>
+                      <ActionButton
+                        variant="payment"
+                        onClick={() => {
+                          setSelectedSupplier(supplier);
+                          setShowPaymentPopup(true);
+                        }}
+                        title="Record Payment"
+                      >
+                        <CreditCard size={15} />
+                      </ActionButton>
+                      <ActionButton
+                        variant="view"
+                        onClick={() => {
+                          setSelectedSupplier(supplier);
+                          setShowDetailsPopup(true);
+                        }}
+                        title="View Details"
+                      >
+                        <Eye size={15} />
+                      </ActionButton>
+                    </ActionGroup>
                   </td>
                 </tr>
               ))

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
+import { Eye, Printer, Edit, Trash2 } from "lucide-react";
 import api from '../utils/api';
+import { ActionButton, ActionGroup } from './ActionButtons';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import jsPDF from 'jspdf';
@@ -42,6 +44,7 @@ const QuotationPage = () => {
   // Modal state
   const [showModal, setShowModal] = useState(false);
   const [modalStep, setModalStep] = useState(1);
+  const [editingQuotationId, setEditingQuotationId] = useState(null);
 
   // Form data
   const [customer, setCustomer] = useState({ name: "", phone: "", email: "", address: "", gstin: "" });
@@ -521,6 +524,57 @@ const QuotationPage = () => {
     }
   };
 
+  // Open Edit Quotation modal
+  const openEditQuotation = async (quotation) => {
+    try {
+      setLoading(true);
+      const response = await api.get(`/quotation/${quotation.id}`);
+      const q = response.data?.quotation || response.data || quotation;
+
+      const toInputDate = (val, fallback) => {
+        if (!val) return fallback;
+        const d = new Date(val);
+        return isNaN(d.getTime()) ? fallback : d.toISOString().split('T')[0];
+      };
+
+      setCustomer({
+        name: q.customer_name || q.customerName || "",
+        phone: (q.customer_phone || q.customerPhone || "").replace(/\D/g, '').slice(0, 10),
+        email: q.customer_email || q.customerEmail || "",
+        address: q.customer_address || q.customerAddress || "",
+        gstin: q.customer_gstin || q.customerGstin || ""
+      });
+
+      const mappedItems = (q.items || []).map((item) => ({
+        productId: item.product_id || item.productId,
+        name: item.product_name || item.productName || "",
+        model: item.product_model || item.productModel || "",
+        price: Number(item.price) || 0,
+        mrp: Number(item.mrp || item.price) || 0,
+        quantity: Number(item.quantity) || 1,
+        hsnCode: item.hsn_code || item.hsnCode || "",
+        gst: Number(item.gst_rate ?? item.gst) || 0
+      }));
+
+      setItems(mappedItems);
+      setDiscountType(q.discount_type || q.discountType || "fixed");
+      setDiscount(Number(q.discount_rate ?? q.discountRate ?? q.discount) || 0);
+      setNotes(q.notes || "");
+      setQuotationDate(toInputDate(q.quotation_date || q.quotationDate, new Date().toISOString().split('T')[0]));
+      setValidUntil(toInputDate(q.valid_until || q.validUntil, new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]));
+      setCustomerErrors({});
+      setEditingQuotationId(q.id);
+      setModalStep(1);
+      setShowModal(true);
+    } catch (err) {
+      console.error('Error loading quotation for edit:', err);
+      setError('Failed to load quotation for editing');
+      setTimeout(() => setError(''), 3000);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Validate customer form
   const validateCustomerForm = () => {
     const errors = {};
@@ -554,6 +608,7 @@ const QuotationPage = () => {
 
   // Reset form
   const resetForm = () => {
+    setEditingQuotationId(null);
     setCustomer({ name: "", phone: "", email: "", address: "", gstin: "" });
     setItems([]);
     setDiscount(0);
@@ -704,23 +759,32 @@ const QuotationPage = () => {
     console.log('Saving quotation with payload:', payload);
 
     try {
-      const res = await api.post('/quotation', payload);
-      console.log('Quotation saved successfully:', res.data);
-
-      setSavedQuotation(res.data.quotation);
-      setSuccess(`✅ Quotation Created Successfully!\nQuotation Number: ${res.data.quotationNumber}`);
-
-      fetchQuotations();
-
-      setTimeout(() => {
-        if (window.confirm(`Quotation ${res.data.quotationNumber} saved successfully!\n\nDo you want to print it?`)) {
-          handlePrintQuotation(res.data.quotation);
-        }
-
+      if (editingQuotationId) {
+        await api.put(`/quotation/${editingQuotationId}`, payload);
+        setSuccess('✅ Quotation Updated Successfully!');
+        fetchQuotations();
         resetForm();
         setShowModal(false);
-        setSuccess('');
-      }, 2000);
+        setTimeout(() => setSuccess(''), 3000);
+      } else {
+        const res = await api.post('/quotation', payload);
+        console.log('Quotation saved successfully:', res.data);
+
+        setSavedQuotation(res.data.quotation);
+        setSuccess(`✅ Quotation Created Successfully!\nQuotation Number: ${res.data.quotationNumber}`);
+
+        fetchQuotations();
+
+        setTimeout(() => {
+          if (window.confirm(`Quotation ${res.data.quotationNumber} saved successfully!\n\nDo you want to print it?`)) {
+            handlePrintQuotation(res.data.quotation);
+          }
+
+          resetForm();
+          setShowModal(false);
+          setSuccess('');
+        }, 2000);
+      }
 
     } catch (err) {
       console.error("Error creating quotation:", err);
@@ -1257,7 +1321,7 @@ const QuotationPage = () => {
                   <th style={styles.th}>Phone</th>
                   <th style={styles.th}>Valid Until</th>
                   <th style={styles.th}>Total</th>
-                  <th style={styles.th}>Actions</th>
+                  <th style={{ ...styles.th, textAlign: 'center' }}>ACTIONS</th>
                 </tr>
               </thead>
               <tbody>
@@ -1269,27 +1333,37 @@ const QuotationPage = () => {
                     <td style={styles.td}>{quotation.customerPhone}</td>
                     <td style={styles.td}>{new Date(quotation.validUntil).toLocaleDateString()}</td>
                     <td style={styles.td}>₹{quotation.total?.toFixed(2)}</td>
-                    <td style={styles.td}>
-                      <div style={styles.actionButtons}>
-                        <button
-                          style={styles.viewButton}
+                    <td style={{ ...styles.td, textAlign: 'center' }}>
+                      <ActionGroup>
+                        <ActionButton
+                          variant="view"
                           onClick={() => fetchQuotationDetails(quotation.id)}
+                          title="View Quotation"
                         >
-                          View
-                        </button>
-                        <button
-                          style={styles.printButton}
+                          <Eye size={15} />
+                        </ActionButton>
+                        <ActionButton
+                          variant="print"
                           onClick={() => handlePrintQuotation(quotation)}
+                          title="Print Quotation"
                         >
-                          Print
-                        </button>
-                        <button
-                          style={{ ...styles.deleteBtn, padding: '6px 14px', fontSize: '13px' }}
+                          <Printer size={15} />
+                        </ActionButton>
+                        <ActionButton
+                          variant="edit"
+                          onClick={() => openEditQuotation(quotation)}
+                          title="Edit Quotation"
+                        >
+                          <Edit size={15} />
+                        </ActionButton>
+                        <ActionButton
+                          variant="delete"
                           onClick={() => deleteQuotation(quotation.id, quotation.quotationNumber)}
+                          title="Delete Quotation"
                         >
-                          🗑 Delete
-                        </button>
-                      </div>
+                          <Trash2 size={15} />
+                        </ActionButton>
+                      </ActionGroup>
                     </td>
                   </tr>
                 ))}
@@ -1645,7 +1719,7 @@ const QuotationPage = () => {
                             <th style={styles.th}>Qty</th>
                             <th style={styles.th}>GST</th>
                             <th style={styles.th}>Total</th>
-                            <th style={styles.th}>Action</th>
+                            <th style={{ ...styles.th, textAlign: 'center' }}>ACTION</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1668,10 +1742,14 @@ const QuotationPage = () => {
                               </td>
                               <td style={styles.td}>{item.gst}%</td>
                               <td style={styles.td}>₹{(item.price * item.quantity).toFixed(2)}</td>
-                              <td style={styles.td}>
-                                <button style={styles.deleteBtn} onClick={() => removeItem(index)}>
-                                  Remove
-                                </button>
+                              <td style={{ ...styles.td, textAlign: 'center' }}>
+                                <ActionButton
+                                  variant="delete"
+                                  onClick={() => removeItem(index)}
+                                  title="Remove Item"
+                                >
+                                  <Trash2 size={15} />
+                                </ActionButton>
                               </td>
                             </tr>
                           ))}
@@ -1790,7 +1868,9 @@ const QuotationPage = () => {
                   onClick={saveQuotation}
                   disabled={loading || items.length === 0}
                 >
-                  {loading ? "Creating..." : "Save Quotation"}
+                  {loading
+                    ? (editingQuotationId ? "Updating..." : "Creating...")
+                    : (editingQuotationId ? "Update Quotation" : "Save Quotation")}
                 </button>
               )}
             </div>

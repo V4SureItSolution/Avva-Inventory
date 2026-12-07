@@ -8,6 +8,7 @@ import {
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
 import { leftAlignWorksheet } from "../utils/exportUtils";
+import { ActionButton, ActionGroup } from "./ActionButtons";
 
 const API_URL = "http://localhost:5000/api/products";
 const ITEMS_PER_PAGE = 9;
@@ -1257,7 +1258,7 @@ export default function ItemsByTypePage() {
                     <th style={styles.th}>Quantity</th>
                     <th style={styles.th}>Profit %</th>
                     <th style={styles.th}>Amount</th>
-                    <th style={styles.th}>Actions</th>
+                    <th style={{ ...styles.th, textAlign: 'center' }}>ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1304,23 +1305,23 @@ export default function ItemsByTypePage() {
                         <span>₹{parseFloat(item.amount).toFixed(2)}</span>
                       </td>
                       
-                      <td style={styles.td}>
-                        <div style={styles.actionButtons}>
-                          <button
-                            style={{...styles.iconButton, ...styles.editButton}}
+                      <td style={{ ...styles.td, textAlign: 'center' }}>
+                        <ActionGroup>
+                          <ActionButton
+                            variant="edit"
                             onClick={() => handleEditItem(item)}
                             title="Edit"
                           >
-                            <Edit2 size={16} />
-                          </button>
-                          <button
-                            style={{...styles.iconButton, ...styles.deleteButton}}
+                            <Edit2 size={15} />
+                          </ActionButton>
+                          <ActionButton
+                            variant="delete"
                             onClick={() => handleDelete(item.id)}
                             title="Delete"
                           >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
+                            <Trash2 size={15} />
+                          </ActionButton>
+                        </ActionGroup>
                       </td>
                     </tr>
                   ))}

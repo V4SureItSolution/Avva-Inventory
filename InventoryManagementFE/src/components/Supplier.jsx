@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { Eye, Edit, Trash2 } from 'lucide-react';
+import { ActionButton, ActionGroup } from './ActionButtons';
 
 const SupplierPage = () => {
   // State for current step (1: Supplier Details, 2: Add Items)
@@ -43,6 +45,7 @@ const SupplierPage = () => {
 
   // State for popup visibility
   const [showSupplierPopup, setShowSupplierPopup] = useState(false);
+  const [editingSupplierId, setEditingSupplierId] = useState(null);
   const [showItemPopup, setShowItemPopup] = useState(false);
   
   // State for view items popup
@@ -219,8 +222,12 @@ const SupplierPage = () => {
 
       console.log('Sending supplier data:', supplierData);
 
-      const response = await fetch(`${BASE_URL}/api/suppliers`, {
-        method: 'POST',
+      const url = editingSupplierId
+        ? `${BASE_URL}/api/suppliers/${editingSupplierId}`
+        : `${BASE_URL}/api/suppliers`;
+
+      const response = await fetch(url, {
+        method: editingSupplierId ? 'PUT' : 'POST',
         headers: getAuthHeaders(),
         body: JSON.stringify(supplierData)
       });
@@ -230,18 +237,34 @@ const SupplierPage = () => {
       if (!response.ok) {
         const errorData = await response.json();
         console.error('Error response:', errorData);
-        throw new Error(errorData.error || 'Failed to create supplier');
+        throw new Error(errorData.error || `Failed to ${editingSupplierId ? 'update' : 'create'} supplier`);
       }
 
       const data = await response.json();
       console.log('Success response:', data);
       
       if (data.success) {
-        const newSupplier = data.supplier;
-        setSuppliers([...suppliers, newSupplier]);
-        setSelectedSupplier(newSupplier);
-        setShowSupplierPopup(false);
-        setCurrentStep(2);
+        if (editingSupplierId) {
+          const updatedSupplier = data.supplier;
+          setSuppliers(prev =>
+            prev.map(s =>
+              s.id === editingSupplierId
+                ? { ...s, ...updatedSupplier, items: s.items || [] }
+                : s
+            )
+          );
+          if (selectedSupplier?.id === editingSupplierId) {
+            setSelectedSupplier(prev => ({ ...prev, ...updatedSupplier }));
+          }
+          setShowSupplierPopup(false);
+          setEditingSupplierId(null);
+        } else {
+          const newSupplier = data.supplier;
+          setSuppliers([...suppliers, newSupplier]);
+          setSelectedSupplier(newSupplier);
+          setShowSupplierPopup(false);
+          setCurrentStep(2);
+        }
       }
     } catch (err) {
       setError(err.message);
@@ -469,6 +492,21 @@ const SupplierPage = () => {
       address: '',
       company: ''
     });
+    setEditingSupplierId(null);
+    setShowSupplierPopup(true);
+  };
+
+  // Open edit supplier popup
+  const openEditSupplierPopup = (supplier, e) => {
+    if (e) e.stopPropagation();
+    setEditingSupplierId(supplier.id);
+    setCurrentSupplier({
+      name: supplier.name || '',
+      email: supplier.email || '',
+      phone: (supplier.phone || '').replace(/\D/g, '').slice(0, 10),
+      address: supplier.address || '',
+      company: supplier.company || ''
+    });
     setShowSupplierPopup(true);
   };
 
@@ -514,6 +552,7 @@ const SupplierPage = () => {
   // Close popups
   const closePopup = () => {
     setShowSupplierPopup(false);
+    setEditingSupplierId(null);
     setShowItemPopup(false);
     setShowViewItemsPopup(false);
     setViewingSupplier(null);
@@ -1126,7 +1165,7 @@ const SupplierPage = () => {
                       <th style={styles.th}>Address</th>
                       <th style={styles.th}>Items</th>
                       <th style={styles.th}>Total Qty</th>
-                      <th style={styles.th}>Actions</th>
+                      <th style={{ ...styles.th, textAlign: 'center' }}>ACTIONS</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1172,26 +1211,33 @@ const SupplierPage = () => {
                               {totalQuantity}
                             </span>
                           </td>
-                          <td style={styles.td}>
-                            <div style={styles.actionButtons}>
-                              <button
-                                style={styles.viewButton}
+                          <td style={{ ...styles.td, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                            <ActionGroup>
+                              <ActionButton
+                                variant="view"
                                 onClick={(e) => viewSupplierItems(supplier, e)}
                                 title="View Items"
                               >
-                                👁️
-                              </button>
-                              <button
-                                style={styles.deleteButton}
+                                <Eye size={15} />
+                              </ActionButton>
+                              <ActionButton
+                                variant="edit"
+                                onClick={(e) => openEditSupplierPopup(supplier, e)}
+                                title="Edit Supplier"
+                              >
+                                <Edit size={15} />
+                              </ActionButton>
+                              <ActionButton
+                                variant="delete"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   deleteSupplier(supplier.id);
                                 }}
                                 title="Delete Supplier"
                               >
-                                🗑️
-                              </button>
-                            </div>
+                                <Trash2 size={15} />
+                              </ActionButton>
+                            </ActionGroup>
                           </td>
                         </tr>
                       );
@@ -1327,7 +1373,7 @@ const SupplierPage = () => {
                 <th style={styles.th}>Buy Price (₹)</th>
                 <th style={styles.th}>Quantity</th>
                 <th style={styles.th}>Attachment</th>
-                <th style={styles.th}>Actions</th>
+                <th style={{ ...styles.th, textAlign: 'center' }}>ACTIONS</th>
               </tr>
             </thead>
             <tbody>
@@ -1380,14 +1426,16 @@ const SupplierPage = () => {
                         <span style={{ color: '#6b7280', fontSize: '12px' }}>—</span>
                       )}
                     </td>
-                    <td style={styles.td}>
-                      <button
-                        style={styles.deleteButton}
-                        onClick={() => deleteItem(item.id)}
-                        title="Delete"
-                      >
-                        🗑️
-                      </button>
+                    <td style={{ ...styles.td, textAlign: 'center' }}>
+                      <ActionGroup>
+                        <ActionButton
+                          variant="delete"
+                          onClick={() => deleteItem(item.id)}
+                          title="Delete"
+                        >
+                          <Trash2 size={15} />
+                        </ActionButton>
+                      </ActionGroup>
                     </td>
                   </tr>
                 ))
@@ -1516,8 +1564,10 @@ const SupplierPage = () => {
           </button>
           
           <div style={styles.popupHeader}>
-            <h2 style={styles.popupTitle}>Add New Supplier</h2>
-            <div style={styles.popupSubtitle}>Fill in the supplier details below</div>
+            <h2 style={styles.popupTitle}>{editingSupplierId ? 'Edit Supplier' : 'Add New Supplier'}</h2>
+            <div style={styles.popupSubtitle}>
+              {editingSupplierId ? 'Update the supplier details below' : 'Fill in the supplier details below'}
+            </div>
           </div>
           
           <form onSubmit={saveSupplierAndNext}>
@@ -1606,7 +1656,7 @@ const SupplierPage = () => {
                 style={styles.submitButton}
                 disabled={loading}
               >
-                {loading ? 'Saving...' : 'Next → Add Items'}
+                {loading ? 'Saving...' : editingSupplierId ? 'Save Changes' : 'Next → Add Items'}
               </button>
             </div>
           </form>

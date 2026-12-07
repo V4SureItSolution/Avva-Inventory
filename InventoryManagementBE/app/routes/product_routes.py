@@ -1,8 +1,23 @@
+import re
 from flask import Blueprint, request, jsonify
 from app.models.product import Product
 from app import db
 
 product_bp = Blueprint("product_bp", __name__)
+
+
+def _parse_watts(raw_watts):
+    """Parse warranty/watts value safely for the Float column; return None when empty/non-numeric."""
+    if raw_watts is None:
+        return None
+    text = str(raw_watts).strip()
+    if not text:
+        return None
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        match = re.search(r'-?\d+(?:\.\d+)?', text)
+        return float(match.group(0)) if match else None
 
 
 # Validation function
@@ -48,12 +63,7 @@ def create_product():
             return jsonify({"errors": errors}), 400
 
         # Handle watts properly
-        watts = None
-        if data.get('watts'):
-            try:
-                watts = float(data['watts'])
-            except (TypeError, ValueError):
-                watts = data['watts']  # Keep as string if not float
+        watts = _parse_watts(data.get('watts'))
 
         product = Product(
             name=data.get("name", "").strip(),
@@ -241,11 +251,8 @@ def update_product(id):
             product.model = data['model'].strip()
         if data.get('type') is not None:
             product.type = data['type'].strip()
-        if data.get('watts') is not None:
-            try:
-                product.watts = float(data['watts'])
-            except (TypeError, ValueError):
-                product.watts = data['watts']
+        if 'watts' in data:
+            product.watts = _parse_watts(data.get('watts'))
         if data.get('buyPrice') is not None:
             product.buy_price = float(data['buyPrice'])
         if data.get('sellPrice') is not None:

@@ -6,6 +6,7 @@ import { saveAs } from 'file-saver';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { leftAlignWorksheet } from '../utils/exportUtils';
+import { ActionButton, ActionGroup } from './ActionButtons';
 import { 
   Search, 
   Eye, 
@@ -844,7 +845,7 @@ const BillItemsPage = () => {
               <th style={styles.th}>Price</th>
               <th style={styles.th}>Qty</th>
               <th style={styles.th}>Total</th>
-              <th style={styles.th}>Actions</th>
+              <th style={{ ...styles.th, textAlign: 'center' }}>ACTIONS</th>
             </tr>
           </thead>
           <tbody>
@@ -881,14 +882,16 @@ const BillItemsPage = () => {
                   <td style={styles.td}>
                     <strong>₹{item.total || 0}</strong>
                   </td>
-                  <td style={styles.td}>
-                    <button
-                      style={styles.actionButton}
-                      onClick={() => fetchItemDetails(item.id, item.billId)}
-                      title="View Details"
-                    >
-                      <Eye size={16} />
-                    </button>
+                  <td style={{ ...styles.td, textAlign: 'center' }}>
+                    <ActionGroup>
+                      <ActionButton
+                        variant="view"
+                        onClick={() => fetchItemDetails(item.id, item.billId)}
+                        title="View Details"
+                      >
+                        <Eye size={15} />
+                      </ActionButton>
+                    </ActionGroup>
                   </td>
                 </tr>
               ))

@@ -1,7 +1,9 @@
 // EmployeeManager.js - Updated component with password field and barcode support
 import React, { useState, useEffect, useRef } from 'react';
+import { Eye, Edit, Trash2 } from 'lucide-react';
 import api from '../utils/api';
 import JsBarcode from 'jsbarcode';
+import { ActionButton, ActionGroup } from './ActionButtons';
 
 const EmployeeManager = () => {
   // State for employee list
@@ -576,7 +578,7 @@ const EmployeeManager = () => {
                     <th style={styles.tableHeader}>DOJ</th>
                     <th style={styles.tableHeader}>Barcode</th>
                     <th style={styles.tableHeader}>Documents</th>
-                    <th style={styles.tableHeader}>Actions</th>
+                    <th style={{ ...styles.tableHeader, textAlign: 'center' }}>ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -627,27 +629,30 @@ const EmployeeManager = () => {
                         )}
                         {!employee.aadhar_attachment && !employee.pan_attachment && '-'}
                       </td>
-                      <td style={styles.tableCell}>
-                        <div style={styles.actionButtons}>
-                          <button
+                      <td style={{ ...styles.tableCell, textAlign: 'center' }}>
+                        <ActionGroup>
+                          <ActionButton
+                            variant="view"
                             onClick={() => viewEmployee(employee)}
-                            style={{...styles.actionButton, ...styles.viewButton}}
+                            title="View Employee"
                           >
-                            View
-                          </button>
-                          <button
+                            <Eye size={15} />
+                          </ActionButton>
+                          <ActionButton
+                            variant="edit"
                             onClick={() => editEmployee(employee)}
-                            style={{...styles.actionButton, ...styles.editButton}}
+                            title="Edit Employee"
                           >
-                            Edit
-                          </button>
-                          <button
+                            <Edit size={15} />
+                          </ActionButton>
+                          <ActionButton
+                            variant="delete"
                             onClick={() => confirmDelete(employee.id)}
-                            style={{...styles.actionButton, ...styles.deleteButton}}
+                            title="Delete Employee"
                           >
-                            Delete
-                          </button>
-                        </div>
+                            <Trash2 size={15} />
+                          </ActionButton>
+                        </ActionGroup>
                       </td>
                     </tr>
                   ))}

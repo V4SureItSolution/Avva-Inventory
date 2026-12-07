@@ -6,6 +6,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { parseDateTime } from '../utils/dateUtils';
 import { leftAlignWorksheet } from '../utils/exportUtils';
+import { ActionButton, ActionGroup } from './ActionButtons';
 import { 
   Search, 
   Eye, 
@@ -1122,7 +1123,7 @@ const Warranty = () => {
                     <th style={styles.th}>Warranty End</th>
                     <th style={styles.th}>Status</th>
                     <th style={styles.th}>Days Left/Expired</th>
-                    <th style={styles.th}>Actions</th>
+                    <th style={{ ...styles.th, textAlign: 'center' }}>ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1166,14 +1167,16 @@ const Warranty = () => {
                             <span style={{ color: '#9ca3af' }}>N/A</span>
                           )}
                         </td>
-                        <td style={styles.td}>
-                          <button
-                            style={{...styles.actionButton, backgroundColor: '#3b82f6', color: 'white'}}
-                            onClick={() => handleViewProductDetails(item)}
-                            title="View Details"
-                          >
-                            <Eye size={14} />
-                          </button>
+                        <td style={{ ...styles.td, textAlign: 'center' }}>
+                          <ActionGroup>
+                            <ActionButton
+                              variant="view"
+                              onClick={() => handleViewProductDetails(item)}
+                              title="View Details"
+                            >
+                              <Eye size={15} />
+                            </ActionButton>
+                          </ActionGroup>
                         </td>
                       </tr>
                     );

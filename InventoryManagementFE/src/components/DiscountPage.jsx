@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import api from '../utils/api';
+import { ActionButton, ActionGroup } from './ActionButtons';
 import { 
   Percent, 
   Plus, 
@@ -543,7 +544,7 @@ const DiscountPage = () => {
                     <th style={styles.th}>Min Amount</th>
                     <th style={styles.th}>Max Amount</th>
                     <th style={styles.th}>Discount %</th>
-                    <th style={{...styles.th, textAlign: 'center'}}>Actions</th>
+                    <th style={{...styles.th, textAlign: 'center'}}>ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -591,37 +592,39 @@ const DiscountPage = () => {
                         </td>
                         <td style={{...styles.td, textAlign: 'center'}}>
                           {ed ? (
-                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                              <button
-                                style={{...styles.actionBtn, background: '#10b981', color: 'white'}}
+                            <ActionGroup>
+                              <ActionButton
+                                variant="save"
                                 onClick={() => saveEdit(row.id)}
+                                title="Save"
                               >
-                                <Check size={12} /> Save
-                              </button>
-                              <button
-                                style={{...styles.actionBtn, background: '#334155', color: '#cbd5e1'}}
+                                <Check size={15} />
+                              </ActionButton>
+                              <ActionButton
+                                variant="cancel"
                                 onClick={() => setEditId(null)}
+                                title="Cancel"
                               >
-                                Cancel
-                              </button>
-                            </div>
+                                <X size={15} />
+                              </ActionButton>
+                            </ActionGroup>
                           ) : (
-                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                              <button
-                                style={{...styles.actionBtn, background: '#334155', color: '#38bdf8'}}
+                            <ActionGroup>
+                              <ActionButton
+                                variant="edit"
                                 onClick={() => startEdit(row)}
                                 title="Edit Range"
                               >
-                                <Edit size={13} /> Edit
-                              </button>
-                              <button
-                                style={{...styles.actionBtn, background: 'rgba(239, 68, 68, 0.2)', color: '#f87171'}}
+                                <Edit size={15} />
+                              </ActionButton>
+                              <ActionButton
+                                variant="delete"
                                 onClick={() => deleteRow(row.id)}
                                 title="Delete Range"
                               >
-                                <Trash2 size={13} />
-                              </button>
-                            </div>
+                                <Trash2 size={15} />
+                              </ActionButton>
+                            </ActionGroup>
                           )}
                         </td>
                       </tr>

@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import { Settings, Edit, Trash2, Check, X } from 'lucide-react';
 import api from '../utils/api';
 import { useNavigate } from 'react-router-dom';
+import { ActionButton, ActionGroup } from './ActionButtons';
 
 const UserTypeManager = () => {
   const navigate = useNavigate();
@@ -172,7 +174,7 @@ const UserTypeManager = () => {
                 <tr style={styles.tableHeaderRow}>
                   <th style={styles.tableHeader}>S.No</th>
                   <th style={styles.tableHeader}>User Type</th>
-                  <th style={styles.tableHeader}>Actions</th>
+                  <th style={{ ...styles.tableHeader, textAlign: 'center' }}>ACTIONS</th>
                  </tr>
               </thead>
               <tbody>
@@ -193,50 +195,55 @@ const UserTypeManager = () => {
                         <span style={styles.userTypeName}>{userType.name}</span>
                       )}
                     </td>
-                    <td style={styles.tableCell}>
+                    <td style={{ ...styles.tableCell, textAlign: 'center' }}>
                       {editingId === userType.id ? (
-                        <div style={styles.actionButtons}>
-                          <button
+                        <ActionGroup>
+                          <ActionButton
+                            variant="save"
                             onClick={() => saveEdit(userType.id)}
-                            style={{...styles.actionButton, ...styles.saveButton}}
                             disabled={loading}
+                            title="Save"
                           >
-                            Save
-                          </button>
-                          <button
+                            <Check size={15} />
+                          </ActionButton>
+                          <ActionButton
+                            variant="cancel"
                             onClick={cancelEdit}
-                            style={{...styles.actionButton, ...styles.cancelButton}}
                             disabled={loading}
+                            title="Cancel"
                           >
-                            Cancel
-                          </button>
-                        </div>
+                            <X size={15} />
+                          </ActionButton>
+                        </ActionGroup>
                       ) : (
-                        <div style={styles.actionButtons}>
-                          <button
+                        <ActionGroup>
+                          <ActionButton
+                            variant="manage"
                             onClick={() => {
                               localStorage.setItem("userType", userType.name);
                               navigate('/userSettings');
                             }}
-                            style={{...styles.actionButton, ...styles.manageButton}}
+                            title="Manage Permissions"
                           >
-                            Manage
-                          </button>
-                          <button
+                            <Settings size={15} />
+                          </ActionButton>
+                          <ActionButton
+                            variant="edit"
                             onClick={() => startEditing(userType)}
-                            style={{...styles.actionButton, ...styles.editButton}}
                             disabled={loading}
+                            title="Update User Type"
                           >
-                            Update
-                          </button>
-                          <button
+                            <Edit size={15} />
+                          </ActionButton>
+                          <ActionButton
+                            variant="delete"
                             onClick={() => deleteUserType(userType.id)}
-                            style={{...styles.actionButton, ...styles.deleteButton}}
                             disabled={loading}
+                            title="Delete User Type"
                           >
-                            Delete
-                          </button>
-                        </div>
+                            <Trash2 size={15} />
+                          </ActionButton>
+                        </ActionGroup>
                       )}
                     </td>
                   </tr>

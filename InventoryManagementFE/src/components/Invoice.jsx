@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
+import { Eye, Printer, Edit, Trash2 } from "lucide-react";
 import api from '../utils/api';
+import { ActionButton, ActionGroup } from './ActionButtons';
 
 const InvoicePage = () => {
 
@@ -39,6 +41,7 @@ const InvoicePage = () => {
   // Modal state
   const [showModal, setShowModal] = useState(false);
   const [modalStep, setModalStep] = useState(1);
+  const [editingInvoiceId, setEditingInvoiceId] = useState(null);
 
   // Form data
   const [customer, setCustomer] = useState({ name: "", phone: "", email: "", address: "", gstin: "" });
@@ -336,6 +339,60 @@ const InvoicePage = () => {
     }
   };
 
+  // Open Edit Invoice modal
+  const openEditInvoice = async (invoice) => {
+    try {
+      setLoading(true);
+      const response = await api.get(`/invoice/${invoice.id}`);
+      const inv = response.data?.invoice || invoice;
+
+      const toInputDate = (val, fallback) => {
+        if (!val) return fallback;
+        const d = new Date(val);
+        return isNaN(d.getTime()) ? fallback : d.toISOString().split('T')[0];
+      };
+
+      setCustomer({
+        name: inv.customer_name || inv.customerName || "",
+        phone: (inv.customer_phone || inv.customerPhone || "").replace(/\D/g, '').slice(0, 10),
+        email: inv.customer_email || inv.customerEmail || "",
+        address: inv.customer_address || inv.customerAddress || "",
+        gstin: inv.customer_gstin || inv.customerGstin || ""
+      });
+
+      const mappedItems = (inv.items || []).map((item) => ({
+        productId: item.product_id || item.productId,
+        name: item.product_name || item.productName || "",
+        model: item.product_model || item.productModel || "",
+        price: safeNumber(item.price),
+        mrp: safeNumber(item.mrp || item.price),
+        quantity: safeNumber(item.quantity, 1),
+        hsnCode: item.hsn_code || item.hsnCode || "",
+        gst: safeNumber(item.gst_rate ?? item.gst, 0)
+      }));
+
+      setItems(mappedItems);
+      setDiscountType(inv.discount_type || inv.discountType || "fixed");
+      setDiscount(safeNumber(inv.discount_rate ?? inv.discountRate ?? inv.discount, 0));
+      setNotes(inv.notes || "");
+      setInvoiceDate(toInputDate(inv.invoice_date || inv.invoiceDate, new Date().toISOString().split('T')[0]));
+      setDueDate(toInputDate(inv.due_date || inv.dueDate, new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]));
+      setPaymentMethod(inv.payment_method || inv.paymentMethod || 'cash');
+      setPaymentStatus(inv.payment_status || inv.paymentStatus || 'unpaid');
+      setIsInterState(Boolean(inv.is_inter_state ?? inv.isInterState));
+      setCustomerErrors({});
+      setEditingInvoiceId(inv.id);
+      setModalStep(1);
+      setShowModal(true);
+    } catch (err) {
+      console.error('Error loading invoice for edit:', err);
+      setError('Failed to load invoice for editing');
+      setTimeout(() => setError(''), 3000);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Delete invoice
   const deleteInvoice = async (id, invoiceNumber) => {
     if (!window.confirm(`Are you sure you want to delete Invoice "${invoiceNumber}"? This cannot be undone.`)) return;
@@ -410,6 +467,7 @@ const InvoicePage = () => {
 
   // Reset form
   const resetForm = () => {
+    setEditingInvoiceId(null);
     setCustomer({ name: "", phone: "", email: "", address: "", gstin: "" });
     setItems([]);
     setDiscount(0);
@@ -580,24 +638,35 @@ const InvoicePage = () => {
     };
 
     try {
-      const res = await api.post('/invoice', payload);
+      const res = editingInvoiceId
+        ? await api.put(`/invoice/${editingInvoiceId}`, payload)
+        : await api.post('/invoice', payload);
 
       if (res.data && res.data.success) {
-        setSavedInvoice(res.data.invoice);
-        setSuccess(`✅ Invoice Created Successfully!\nInvoice Number: ${res.data.invoiceNumber}`);
-
-        fetchInvoices();
-        fetchDashboardStats();
-
-        setTimeout(() => {
-          if (window.confirm(`Invoice ${res.data.invoiceNumber} saved successfully!\n\nDo you want to print it?`)) {
-            handlePrintInvoice(res.data.invoice);
-          }
-
+        if (editingInvoiceId) {
+          setSuccess('✅ Invoice Updated Successfully!');
+          fetchInvoices();
+          fetchDashboardStats();
           resetForm();
           setShowModal(false);
-          setSuccess('');
-        }, 2000);
+          setTimeout(() => setSuccess(''), 3000);
+        } else {
+          setSavedInvoice(res.data.invoice);
+          setSuccess(`✅ Invoice Created Successfully!\nInvoice Number: ${res.data.invoiceNumber}`);
+
+          fetchInvoices();
+          fetchDashboardStats();
+
+          setTimeout(() => {
+            if (window.confirm(`Invoice ${res.data.invoiceNumber} saved successfully!\n\nDo you want to print it?`)) {
+              handlePrintInvoice(res.data.invoice);
+            }
+
+            resetForm();
+            setShowModal(false);
+            setSuccess('');
+          }, 2000);
+        }
       } else {
         setError(res.data?.error || 'Failed to save invoice');
       }
@@ -1178,7 +1247,7 @@ const InvoicePage = () => {
                   <th style={styles.th}>Due Date</th>
                   <th style={styles.th}>Total</th>
                   <th style={styles.th}>Payment</th>
-                  <th style={styles.th}>Actions</th>
+                  <th style={{ ...styles.th, textAlign: 'center' }}>ACTIONS</th>
                 </tr>
               </thead>
               <tbody>
@@ -1199,27 +1268,37 @@ const InvoicePage = () => {
                         {invoice.payment_status || invoice.paymentStatus || 'unpaid'}
                       </span>
                     </td>
-                    <td style={styles.td}>
-                      <div style={styles.actionButtons}>
-                        <button
-                          style={styles.viewButton}
+                    <td style={{ ...styles.td, textAlign: 'center' }}>
+                      <ActionGroup>
+                        <ActionButton
+                          variant="view"
                           onClick={() => fetchInvoiceDetails(invoice.id)}
+                          title="View Invoice"
                         >
-                          View
-                        </button>
-                        <button
-                          style={styles.printButton}
+                          <Eye size={15} />
+                        </ActionButton>
+                        <ActionButton
+                          variant="print"
                           onClick={() => handlePrintInvoice(invoice)}
+                          title="Print Invoice"
                         >
-                          Print
-                        </button>
-                        <button
-                          style={{ ...styles.deleteBtn, padding: '6px 14px', fontSize: '13px' }}
+                          <Printer size={15} />
+                        </ActionButton>
+                        <ActionButton
+                          variant="edit"
+                          onClick={() => openEditInvoice(invoice)}
+                          title="Edit Invoice"
+                        >
+                          <Edit size={15} />
+                        </ActionButton>
+                        <ActionButton
+                          variant="delete"
                           onClick={() => deleteInvoice(invoice.id, invoice.invoiceNumber)}
+                          title="Delete Invoice"
                         >
-                          🗑 Delete
-                        </button>
-                      </div>
+                          <Trash2 size={15} />
+                        </ActionButton>
+                      </ActionGroup>
                     </td>
                   </tr>
                 ))}
@@ -1626,7 +1705,7 @@ const InvoicePage = () => {
                             <th style={styles.th}>Qty</th>
                             <th style={styles.th}>GST%</th>
                             <th style={styles.th}>Total</th>
-                            <th style={styles.th}>Action</th>
+                            <th style={{ ...styles.th, textAlign: 'center' }}>ACTION</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1649,10 +1728,14 @@ const InvoicePage = () => {
                               </td>
                               <td style={styles.td}>{item.gst}%</td>
                               <td style={styles.td}>₹{(item.price * item.quantity).toFixed(2)}</td>
-                              <td style={styles.td}>
-                                <button style={styles.deleteBtn} onClick={() => removeItem(index)}>
-                                  Remove
-                                </button>
+                              <td style={{ ...styles.td, textAlign: 'center' }}>
+                                <ActionButton
+                                  variant="delete"
+                                  onClick={() => removeItem(index)}
+                                  title="Remove Item"
+                                >
+                                  <Trash2 size={15} />
+                                </ActionButton>
                               </td>
                             </tr>
                           ))}
@@ -1847,7 +1930,9 @@ const InvoicePage = () => {
                   onClick={saveInvoice}
                   disabled={loading || items.length === 0}
                 >
-                  {loading ? "Creating..." : "Save Invoice"}
+                  {loading
+                    ? (editingInvoiceId ? "Updating..." : "Creating...")
+                    : (editingInvoiceId ? "Update Invoice" : "Save Invoice")}
                 </button>
               )}
             </div>

@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 
 import api from '../utils/api';
+import { ActionButton, ActionGroup } from './ActionButtons';
 
 const CustomerDetailsPage = () => {
   const navigate = useNavigate();
@@ -137,18 +138,29 @@ const CustomerDetailsPage = () => {
   const handleViewCustomerBills = async (customer, e) => {
     if (e) e.stopPropagation();
     setSelectedCustomer(customer);
+    setCustomerBills([]);
     setShowBillModal(true);
     setLoadingBills(true);
     
     try {
+      if (customer.id) {
+        const response = await api.get(`/customers/${customer.id}/bills`);
+        setCustomerBills(response.data?.bills || []);
+        return;
+      }
+
       const response = await api.get('/billing/bills?page=1&per_page=500');
       const fetchedBills = response.data?.bills || [];
-      
+      const custPhone = (customer.customerPhone || '').trim();
+      const custName = (customer.customerName || '').trim().toLowerCase();
+
       const customerBillsData = fetchedBills.filter(bill => {
-        const billPhone = bill.customer?.phone || bill.customerPhone;
-        const billName = bill.customer?.name || bill.customerName;
-        return (billPhone && billPhone === customer.customerPhone) ||
-               (billName && billName === customer.customerName);
+        const billPhone = (bill.customer?.phone || bill.customerPhone || '').trim();
+        const billName = (bill.customer?.name || bill.customerName || '').trim().toLowerCase();
+        if (custPhone) {
+          return billPhone === custPhone;
+        }
+        return custName && billName === custName && !billPhone;
       });
       
       setCustomerBills(customerBillsData);
@@ -699,7 +711,7 @@ const CustomerDetailsPage = () => {
                 <th style={{...styles.th, textAlign: 'right'}}>Total Spent</th>
                 <th style={{...styles.th, textAlign: 'center'}}>Bills</th>
                 <th style={styles.th}>Last Bill Date</th>
-                <th style={{...styles.th, textAlign: 'center'}}>Actions</th>
+                <th style={{...styles.th, textAlign: 'center'}}>ACTIONS</th>
               </tr>
             </thead>
             <tbody>
@@ -797,32 +809,32 @@ const CustomerDetailsPage = () => {
                       </td>
 
                       {/* Actions Column */}
-                      <td style={{...styles.td, textAlign: 'center', whiteSpace: 'nowrap'}}>
-                        <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                          <button
-                            style={{...styles.iconBtn, background: '#3b82f6', color: 'white'}}
+                      <td style={{...styles.td, textAlign: 'center', whiteSpace: 'nowrap'}} onClick={(e) => e.stopPropagation()}>
+                        <ActionGroup>
+                          <ActionButton
+                            variant="view"
                             onClick={(e) => handleViewCustomerBills(customer, e)}
                             title="View Bills"
                           >
-                            <Eye size={13} /> Bills
-                          </button>
+                            <Eye size={15} />
+                          </ActionButton>
 
-                          <button
-                            style={{...styles.iconBtn, background: '#334155', color: '#38bdf8'}}
+                          <ActionButton
+                            variant="edit"
                             onClick={(e) => handleOpenEditModal(customer, e)}
                             title="Edit Customer"
                           >
-                            <Edit size={13} />
-                          </button>
+                            <Edit size={15} />
+                          </ActionButton>
 
-                          <button
-                            style={{...styles.iconBtn, background: 'rgba(239, 68, 68, 0.2)', color: '#f87171'}}
+                          <ActionButton
+                            variant="delete"
                             onClick={(e) => handleDeleteCustomer(customer, e)}
                             title="Delete Customer"
                           >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
+                            <Trash2 size={15} />
+                          </ActionButton>
+                        </ActionGroup>
                       </td>
                     </tr>
                   );

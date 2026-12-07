@@ -1586,25 +1586,57 @@ def _sync_customers_from_bills():
         db.session.commit()
 
 
-def _compute_customer_bill_stats(customer):
-    """Aggregate totalSpent, billCount, and lastBillDate for a Customer."""
+def _get_customer_matching_bills(customer):
+    """Return Bill records matching a Customer (phone primary, name fallback if no phone)."""
     phone = (customer.phone or '').strip()
     name = (customer.name or '').strip()
 
     if phone:
-        matching_bills = Bill.query.filter(Bill.customer_phone == phone).all()
-    elif name:
-        matching_bills = Bill.query.filter(
-            func.lower(Bill.customer_name) == name.lower(),
-            or_(Bill.customer_phone.is_(None), Bill.customer_phone == '')
-        ).all()
-    else:
-        matching_bills = []
+        return Bill.query.filter(
+            func.trim(Bill.customer_phone) == phone
+        ).order_by(Bill.created_at.desc()).all()
+    if name:
+        return Bill.query.filter(
+            func.lower(func.trim(Bill.customer_name)) == name.lower(),
+            or_(Bill.customer_phone.is_(None), func.trim(Bill.customer_phone) == '')
+        ).order_by(Bill.created_at.desc()).all()
+    return []
+
+
+def _compute_customer_bill_stats(customer):
+    """Aggregate totalSpent, billCount, and lastBillDate for a Customer."""
+    matching_bills = _get_customer_matching_bills(customer)
 
     total_spent = sum(float(b.total or 0) for b in matching_bills)
     bill_count = len(matching_bills)
     last_bill_date = max((b.created_at for b in matching_bills if b.created_at), default=None)
     return total_spent, bill_count, last_bill_date
+
+
+@billing_bp.route("/customers/<int:customer_id>/bills", methods=["GET"])
+def get_customer_bills(customer_id):
+    """Get only the bills belonging to the specified customer."""
+    try:
+        customer = Customer.query.get(customer_id)
+        if not customer or not customer.is_active:
+            return jsonify({'error': 'Customer not found'}), 404
+
+        matching_bills = _get_customer_matching_bills(customer)
+        bills = [{
+            'id': b.id,
+            'billNumber': b.bill_number,
+            'customerName': b.customer_name,
+            'customerPhone': b.customer_phone,
+            'total': round(float(b.total or 0), 2),
+            'paidAmount': round(float(b.paid_amount or 0), 2),
+            'paymentStatus': b.payment_status or 'pending',
+            'createdAt': (b.created_at.isoformat() + 'Z') if b.created_at else None,
+        } for b in matching_bills]
+
+        return jsonify({'success': True, 'bills': bills}), 200
+    except Exception as e:
+        print(f"Get customer bills error: {str(e)}")
+        return jsonify({'error': 'Failed to fetch customer bills'}), 500
 
 
 @billing_bp.route("/customers", methods=["GET"])

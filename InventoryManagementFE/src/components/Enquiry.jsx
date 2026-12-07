@@ -14,7 +14,9 @@ import {
   Briefcase,
   RotateCcw,
   Bell,
-  User,
+  Edit,
+  Eye,
+  Trash2,
   Check,
   Ban,
   CalendarDays,
@@ -26,6 +28,7 @@ import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { leftAlignWorksheet } from "../utils/exportUtils";
+import { ActionButton, ActionGroup } from "./ActionButtons";
 
 const API = "http://localhost:5000/api";
 
@@ -66,6 +69,9 @@ const EnquiryPage = () => {
   const [selectedEnquiry, setSelectedEnquiry] = useState(null);
   const [newFollowupDate, setNewFollowupDate] = useState("");
   const [updatingFollowup, setUpdatingFollowup] = useState(null);
+  const [showViewModal, setShowViewModal] = useState(false);
+  const [viewingEnquiry, setViewingEnquiry] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
   const [toast, setToast] = useState({ show: false, message: "" });
   const [lastUpdated, setLastUpdated] = useState(new Date());
 
@@ -96,10 +102,15 @@ const EnquiryPage = () => {
     setShowModal(true);
   };
 
+  const openViewModal = (enq) => {
+    setViewingEnquiry(enq);
+    setShowViewModal(true);
+  };
+
   const openEditModal = (enq) => {
     setForm({
       customer_name: enq.customer_name || "",
-      contact_number: enq.contact_number || "",
+      contact_number: (enq.contact_number || "").replace(/\D/g, "").slice(0, 10),
       email: enq.email || "",
       work_interest: enq.work_interest || "",
       meetup_date: enq.meetup_date || "",
@@ -114,6 +125,10 @@ const EnquiryPage = () => {
     if (e) e.preventDefault();
     if (!form.customer_name.trim() || !form.contact_number.trim()) {
       alert("Customer Name and Contact Number are required.");
+      return;
+    }
+    if (!/^\d{10}$/.test(form.contact_number.trim())) {
+      alert("Contact Number must be exactly 10 digits.");
       return;
     }
 
@@ -169,6 +184,28 @@ const EnquiryPage = () => {
       fetchAll();
     } catch (err) {
       alert("Error cancelling enquiry.");
+    }
+  };
+
+  const handleDelete = async (enq) => {
+    if (!window.confirm(`Delete enquiry for ${enq.customer_name}?`)) return;
+    setDeletingId(enq.id);
+    try {
+      const res = await fetch(`${API}/enquiries/${enq.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        alert(d.error || "Error deleting enquiry.");
+        return;
+      }
+      setToast({ show: true, message: `${enq.customer_name} enquiry deleted!` });
+      setTimeout(() => setToast({ show: false, message: "" }), 3000);
+      fetchAll();
+    } catch (err) {
+      alert("Error deleting enquiry.");
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -1001,60 +1038,61 @@ const EnquiryPage = () => {
                       </td>
 
                       <td style={{ ...styles.td, textAlign: "center" }}>
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}>
+                        <ActionGroup>
+                          <ActionButton
+                            variant="view"
+                            onClick={() => openViewModal(e)}
+                            title="View Enquiry"
+                          >
+                            <Eye size={15} />
+                          </ActionButton>
+
                           {e.status !== "Visited" && (
-                            <button
-                              style={{
-                                ...styles.actionBtn,
-                                color: "#34d399",
-                                borderColor: "rgba(16, 185, 129, 0.3)",
-                              }}
+                            <ActionButton
+                              variant="visit"
+                              loading={acceptingId === e.id}
                               onClick={() => handleAccept(e)}
-                              disabled={acceptingId === e.id}
                               title="Mark as Visited"
                             >
-                              <UserCheck size={13} />
-                              Visit
-                            </button>
+                              <UserCheck size={15} />
+                            </ActionButton>
                           )}
 
-                          <button
-                            style={{
-                              ...styles.actionBtn,
-                              color: "#fbbf24",
-                              borderColor: "rgba(245, 158, 11, 0.3)",
-                            }}
+                          <ActionButton
+                            variant="followup"
                             onClick={() => openFollowupModal(e)}
                             title="Set Follow-up Date"
                           >
-                            <CalendarDays size={13} />
-                          </button>
+                            <CalendarDays size={15} />
+                          </ActionButton>
 
-                          <button
-                            style={{
-                              ...styles.actionBtn,
-                              color: "#60a5fa",
-                            }}
+                          <ActionButton
+                            variant="edit"
                             onClick={() => openEditModal(e)}
                             title="Edit Enquiry"
                           >
-                            <User size={13} />
-                          </button>
+                            <Edit size={15} />
+                          </ActionButton>
 
                           {e.status !== "Cancelled" && e.status !== "Visited" && (
-                            <button
-                              style={{
-                                ...styles.actionBtn,
-                                color: "#f87171",
-                                borderColor: "rgba(239, 68, 68, 0.3)",
-                              }}
+                            <ActionButton
+                              variant="cancel"
                               onClick={() => handleCancel(e)}
                               title="Cancel Enquiry"
                             >
-                              <Ban size={13} />
-                            </button>
+                              <Ban size={15} />
+                            </ActionButton>
                           )}
-                        </div>
+
+                          <ActionButton
+                            variant="delete"
+                            loading={deletingId === e.id}
+                            onClick={() => handleDelete(e)}
+                            title="Delete Enquiry"
+                          >
+                            <Trash2 size={15} />
+                          </ActionButton>
+                        </ActionGroup>
                       </td>
                     </tr>
                   );
@@ -1064,6 +1102,106 @@ const EnquiryPage = () => {
           </table>
         </div>
       </div>
+
+      {/* View Enquiry Modal */}
+      {showViewModal && viewingEnquiry && (
+        <div
+          style={styles.modalOverlay}
+          onClick={() => {
+            setShowViewModal(false);
+            setViewingEnquiry(null);
+          }}
+        >
+          <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+            <div style={styles.modalHeader}>
+              <h3 style={{ margin: 0, fontSize: "17px", fontWeight: "700", color: "#f8fafc", display: "flex", alignItems: "center", gap: "8px" }}>
+                <Eye size={18} color="#60a5fa" />
+                Enquiry Details
+              </h3>
+              <button
+                style={{ background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer" }}
+                onClick={() => {
+                  setShowViewModal(false);
+                  setViewingEnquiry(null);
+                }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={styles.modalBody}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px", marginBottom: "14px" }}>
+                <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "8px", padding: "12px" }}>
+                  <div style={{ fontSize: "11px", color: "#94a3b8", marginBottom: "4px" }}>Customer Name</div>
+                  <div style={{ fontWeight: "600", color: "#f8fafc" }}>{viewingEnquiry.customer_name || "—"}</div>
+                </div>
+                <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "8px", padding: "12px" }}>
+                  <div style={{ fontSize: "11px", color: "#94a3b8", marginBottom: "4px" }}>Contact Number</div>
+                  <div style={{ fontWeight: "600", color: "#38bdf8" }}>{viewingEnquiry.contact_number || "—"}</div>
+                </div>
+                <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "8px", padding: "12px" }}>
+                  <div style={{ fontSize: "11px", color: "#94a3b8", marginBottom: "4px" }}>Email Address</div>
+                  <div style={{ fontWeight: "500", color: "#e2e8f0" }}>{viewingEnquiry.email || "—"}</div>
+                </div>
+                <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "8px", padding: "12px" }}>
+                  <div style={{ fontSize: "11px", color: "#94a3b8", marginBottom: "4px" }}>Work Interest / Requirement</div>
+                  <div style={{ fontWeight: "500", color: "#e2e8f0" }}>{viewingEnquiry.work_interest || "—"}</div>
+                </div>
+                <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "8px", padding: "12px" }}>
+                  <div style={{ fontSize: "11px", color: "#94a3b8", marginBottom: "4px" }}>Scheduled Meetup Date</div>
+                  <div style={{ fontWeight: "500", color: "#e2e8f0" }}>{formatDate(viewingEnquiry.meetup_date)}</div>
+                </div>
+                <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "8px", padding: "12px" }}>
+                  <div style={{ fontSize: "11px", color: "#94a3b8", marginBottom: "4px" }}>Next Follow-up Date</div>
+                  <div style={{ fontWeight: "500", color: "#c084fc" }}>{formatDate(viewingEnquiry.next_followup_date)}</div>
+                </div>
+                <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "8px", padding: "12px" }}>
+                  <div style={{ fontSize: "11px", color: "#94a3b8", marginBottom: "4px" }}>Status</div>
+                  <div>{renderStatusBadge(viewingEnquiry.status)}</div>
+                </div>
+                <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "8px", padding: "12px" }}>
+                  <div style={{ fontSize: "11px", color: "#94a3b8", marginBottom: "4px" }}>Call Status</div>
+                  <div style={{ fontWeight: "600", color: viewingEnquiry.called ? "#34d399" : "#94a3b8" }}>
+                    {viewingEnquiry.called ? "Called" : "Not Called"}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: "8px", padding: "12px" }}>
+                <div style={{ fontSize: "11px", color: "#94a3b8", marginBottom: "4px" }}>Notes & Instructions</div>
+                <div style={{ fontSize: "13px", color: "#e2e8f0", whiteSpace: "pre-wrap" }}>
+                  {viewingEnquiry.notes || "—"}
+                </div>
+              </div>
+            </div>
+
+            <div style={styles.modalFooter}>
+              <button
+                type="button"
+                style={{ ...styles.btn, ...styles.btnSecondary }}
+                onClick={() => {
+                  setShowViewModal(false);
+                  setViewingEnquiry(null);
+                }}
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                style={{ ...styles.btn, ...styles.btnPrimary }}
+                onClick={() => {
+                  const target = viewingEnquiry;
+                  setShowViewModal(false);
+                  setViewingEnquiry(null);
+                  openEditModal(target);
+                }}
+              >
+                <Edit size={15} /> Edit Enquiry
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add / Edit Enquiry Modal */}
       {showModal && (
@@ -1099,9 +1237,18 @@ const EnquiryPage = () => {
                     <label style={styles.formLabel}>Contact Number *</label>
                     <input
                       style={styles.formInput}
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      pattern="\d{10}"
                       value={form.contact_number}
-                      onChange={(e) => setForm({ ...form, contact_number: e.target.value })}
-                      placeholder="e.g. 9876543210"
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          contact_number: e.target.value.replace(/\D/g, "").slice(0, 10),
+                        })
+                      }
+                      placeholder="10-digit mobile number"
                       required
                     />
                   </div>

@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from "react";
+import { FileText } from "lucide-react";
 import api from "../utils/api";
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import { leftAlignWorksheet } from "../utils/exportUtils";
+import { ActionButton, ActionGroup } from "./ActionButtons";
 import {
   FaMoneyBillWave,
   FaFileExcel,
@@ -414,7 +416,7 @@ export default function Salary() {
                 <th style={styles.th}>Overtime Pay (₹)</th>
                 <th style={styles.th}>Deductions (₹)</th>
                 <th style={styles.th}>Net Salary (₹)</th>
-                <th style={styles.th}>Actions</th>
+                <th style={{ ...styles.th, textAlign: "center" }}>ACTIONS</th>
               </tr>
             </thead>
             <tbody>
@@ -445,13 +447,16 @@ export default function Salary() {
                     <td style={{ ...styles.td, color: "#eab308" }}>+₹{(s.overtime_pay || 0).toLocaleString()}</td>
                     <td style={{ ...styles.td, color: "#ef4444" }}>-₹{(s.absent_deduction || 0).toLocaleString()}</td>
                     <td style={{ ...styles.td, color: "#38bdf8", fontWeight: "bold", fontSize: "15px" }}>₹{(s.net_salary || 0).toLocaleString()}</td>
-                    <td style={styles.td}>
-                      <button
-                        onClick={() => handleViewPayslip(s.employee_id)}
-                        style={styles.actionButton}
-                      >
-                        🧾 Payslip
-                      </button>
+                    <td style={{ ...styles.td, textAlign: "center" }}>
+                      <ActionGroup>
+                        <ActionButton
+                          variant="view"
+                          onClick={() => handleViewPayslip(s.employee_id)}
+                          title="View Payslip"
+                        >
+                          <FileText size={15} />
+                        </ActionButton>
+                      </ActionGroup>
                     </td>
                   </tr>
                 ))
