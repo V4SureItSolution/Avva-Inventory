@@ -25,6 +25,7 @@ import {
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { leftAlignWorksheet } from "../utils/exportUtils";
 
 const API = "http://localhost:5000/api";
 
@@ -257,7 +258,7 @@ const EnquiryPage = () => {
       "Next Follow-up": e.next_followup_date || "N/A",
       Notes: e.notes || "",
     }));
-    const ws = XLSX.utils.json_to_sheet(data);
+    const ws = leftAlignWorksheet(XLSX.utils.json_to_sheet(data));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Enquiries");
     XLSX.writeFile(wb, `crm_enquiries_${new Date().toISOString().split("T")[0]}.xlsx`);
@@ -291,8 +292,8 @@ const EnquiryPage = () => {
       head: headers,
       body: rows,
       theme: "grid",
-      headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: "bold" },
-      styles: { fontSize: 8, cellPadding: 3 },
+      headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: "bold", halign: "left" },
+      styles: { fontSize: 8, cellPadding: 3, halign: "left" },
     });
 
     doc.save(`crm_enquiries_${new Date().toISOString().split("T")[0]}.pdf`);

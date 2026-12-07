@@ -5,6 +5,7 @@ import { saveAs } from 'file-saver';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatDate, formatTime, formatDateTime, parseDateTime } from '../utils/dateUtils';
+import { leftAlignWorksheet } from '../utils/exportUtils';
 import { 
   Search, 
   Eye, 
@@ -392,6 +393,100 @@ const VisitBillPage = () => {
     }
   };
 
+  const normalizeBillResponse = (billData, fallbackBill = null) => {
+    const summary = billData?.summary || {};
+    const payment = billData?.payment || {};
+
+    const items = Array.isArray(billData?.items)
+      ? billData.items.map(item => ({
+          id: item.id || item._id,
+          productId: item.productId || item.product_id || item.product,
+          productName: item.productName || item.product_name || item.name || 'Unknown',
+          productModel: item.productModel || item.product_model || item.model || '',
+          productType: item.productType || item.product_type || item.type || '',
+          sellPrice: parseFloat(item.sellPrice ?? item.sell_price ?? item.price ?? 0) || 0,
+          quantity: parseInt(item.quantity ?? item.qty ?? 1, 10) || 0,
+          total: parseFloat(item.total ?? item.subtotal ?? 0) || 0,
+        }))
+      : (fallbackBill?.items || []);
+
+    let subtotal = parseFloat(
+      billData?.subtotal ?? billData?.sub_total ?? summary.subtotal ?? fallbackBill?.subtotal ?? 0
+    ) || 0;
+    if (subtotal === 0 && items.length > 0) {
+      subtotal = items.reduce((sum, it) => sum + (parseFloat(it.total) || 0), 0);
+    }
+
+    const discountValue = parseFloat(
+      billData?.discount ?? billData?.discount_amount ?? summary.discount ?? fallbackBill?.discountValue ?? 0
+    ) || 0;
+    const discountType =
+      billData?.discountType || billData?.discount_type || summary.discountType || fallbackBill?.discountType || 'amount';
+
+    let discountAmount = discountValue;
+    if (discountType === 'percentage' && subtotal > 0) {
+      discountAmount = (subtotal * discountValue) / 100;
+    }
+
+    const tax = parseFloat(billData?.tax ?? billData?.taxAmount ?? summary.tax ?? fallbackBill?.tax ?? 0) || 0;
+    const taxType = billData?.taxType || billData?.tax_type || summary.taxType || fallbackBill?.taxType || 'percentage';
+
+    let total = parseFloat(
+      billData?.total ?? billData?.grandTotal ?? billData?.amount ?? summary.total ?? fallbackBill?.total ?? 0
+    ) || 0;
+    if (total === 0 && subtotal > 0) {
+      const taxAmount = taxType === 'percentage' ? ((subtotal - discountAmount) * tax) / 100 : tax;
+      total = Math.max(0, subtotal - discountAmount + taxAmount);
+    }
+
+    const paidAmount = parseFloat(
+      billData?.paidAmount ?? billData?.paid_amount ?? billData?.paid ?? payment.paidAmount ?? fallbackBill?.paidAmount ?? 0
+    ) || 0;
+    const changeAmount = parseFloat(
+      billData?.changeAmount ?? billData?.change_amount ?? billData?.change ?? payment.changeAmount ?? fallbackBill?.changeAmount ?? 0
+    ) || 0;
+
+    return {
+      id: billData?.id || billData?._id || fallbackBill?.id,
+      billNumber: billData?.billNumber || billData?.bill_number || billData?.billNo || fallbackBill?.billNumber || 'N/A',
+      customerName: billData?.customerName || billData?.customer_name || billData?.customer?.name || fallbackBill?.customerName || 'Walk-in Customer',
+      customerPhone: billData?.customerPhone || billData?.customer_phone || billData?.customer?.phone || fallbackBill?.customerPhone || '',
+      customerEmail: billData?.customerEmail || billData?.customer_email || billData?.customer?.email || fallbackBill?.customerEmail || '',
+      customerGst: billData?.customerGst || billData?.customer_gst || billData?.customer?.gst || fallbackBill?.customerGst || '',
+      customerAddress: billData?.customerAddress || billData?.customer_address || billData?.customer?.address || fallbackBill?.customerAddress || '',
+      customerType: billData?.customerType || billData?.customer_type || billData?.customer?.type || fallbackBill?.customerType || 'external',
+      subtotal,
+      discountValue,
+      discountAmount,
+      discountType,
+      tax,
+      taxType,
+      total,
+      paidAmount,
+      changeAmount,
+      paymentMethod: billData?.paymentMethod || billData?.payment_method || payment.method || fallbackBill?.paymentMethod || 'cash',
+      createdAt: billData?.createdAt || billData?.created_at || billData?.date || fallbackBill?.createdAt || new Date().toISOString(),
+      updatedAt: billData?.updatedAt || billData?.updated_at || fallbackBill?.updatedAt,
+      createdBy: billData?.createdBy || billData?.created_by || fallbackBill?.createdBy,
+      createdByName: billData?.createdByName || billData?.created_by_name || fallbackBill?.createdByName,
+      items,
+      payments: Array.isArray(billData?.payments)
+        ? billData.payments.map(p => ({
+            id: p.id || p._id,
+            paymentId: p.paymentId || p.payment_id,
+            amount: parseFloat(p.amount || 0),
+            method: p.method || 'cash',
+            status: p.status || 'completed',
+            reference: p.reference || '',
+            notes: p.notes || '',
+            createdAt: p.createdAt || p.created_at
+          }))
+        : (fallbackBill?.payments || []),
+      itemCount: items.length || fallbackBill?.itemCount || 0,
+      dueAmount: total - paidAmount
+    };
+  };
+
   const fetchBillDetails = async (billId) => {
     try {
       setLoading(true);
@@ -448,65 +543,8 @@ const VisitBillPage = () => {
       
       // Process the bill data
       const billData = response.data;
-      
-      // Handle discount - it could be amount or percentage
-      let discountValue = parseFloat(billData.discount || billData.discount_amount || 0);
-      let discountType = billData.discountType || billData.discount_type || 'amount';
-      let subtotal = parseFloat(billData.subtotal || billData.sub_total || 0);
-      
-      // Calculate actual discount amount
-      let discountAmount = discountValue;
-      if (discountType === 'percentage' && subtotal > 0) {
-        discountAmount = (subtotal * discountValue) / 100;
-      }
-      
-      const processedBill = {
-        id: billData.id || billData._id || billId,
-        billNumber: billData.billNumber || billData.bill_number || billData.billNo || 'N/A',
-        customerName: billData.customerName || billData.customer_name || billData.customer?.name || 'Walk-in Customer',
-        customerPhone: billData.customerPhone || billData.customer_phone || billData.customer?.phone || '',
-        customerEmail: billData.customerEmail || billData.customer_email || billData.customer?.email || '',
-        customerGst: billData.customerGst || billData.customer_gst || billData.customer?.gst || '',
-        customerAddress: billData.customerAddress || billData.customer_address || billData.customer?.address || '',
-        customerType: billData.customerType || billData.customer_type || billData.customer?.type || 'external',
-        subtotal: subtotal,
-        discountValue: discountValue,
-        discountAmount: discountAmount,
-        discountType: discountType,
-        tax: parseFloat(billData.tax || billData.taxAmount || 0),
-        taxType: billData.taxType || billData.tax_type || 'percentage',
-        total: parseFloat(billData.total || billData.grandTotal || billData.amount || 0),
-        paidAmount: parseFloat(billData.paidAmount || billData.paid_amount || billData.paid || 0),
-        changeAmount: parseFloat(billData.changeAmount || billData.change_amount || billData.change || 0),
-        paymentMethod: billData.paymentMethod || billData.payment_method || billData.payment?.method || 'cash',
-        createdAt: billData.createdAt || billData.created_at || billData.date || new Date().toISOString(),
-        updatedAt: billData.updatedAt || billData.updated_at,
-        createdBy: billData.createdBy || billData.created_by,
-        items: Array.isArray(billData.items) ? billData.items.map(item => ({
-          id: item.id || item._id,
-          productId: item.productId || item.product_id || item.product,
-          productName: item.productName || item.product_name || item.name || 'Unknown',
-          productModel: item.productModel || item.product_model || item.model || '',
-          productType: item.productType || item.product_type || item.type || '',
-          sellPrice: parseFloat(item.sellPrice || item.sell_price || item.price || 0),
-          quantity: parseInt(item.quantity || item.qty || 1),
-          total: parseFloat(item.total || item.subtotal || 0),
-        })) : [],
-        payments: Array.isArray(billData.payments) ? billData.payments.map(payment => ({
-          id: payment.id || payment._id,
-          paymentId: payment.paymentId || payment.payment_id,
-          amount: parseFloat(payment.amount || 0),
-          method: payment.method || 'cash',
-          status: payment.status || 'completed',
-          reference: payment.reference || '',
-          notes: payment.notes || '',
-          createdAt: payment.createdAt || payment.created_at
-        })) : []
-      };
-      
-      // Calculate item count and due amount
-      processedBill.itemCount = processedBill.items.length;
-      processedBill.dueAmount = processedBill.total - processedBill.paidAmount;
+      const existingFallback = bills.find(b => b.id === billId);
+      const processedBill = normalizeBillResponse(billData, existingFallback);
       
       console.log('Processed Bill Details:', processedBill);
       
@@ -761,17 +799,9 @@ const VisitBillPage = () => {
         'Payment Method': (bill.paymentMethod || 'cash').toUpperCase()
       }));
 
-      const worksheet = XLSX.utils.json_to_sheet(exportData);
+      const worksheet = leftAlignWorksheet(XLSX.utils.json_to_sheet(exportData));
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, "Bills");
-
-      const wscols = [
-        { wch: 18 }, { wch: 12 }, { wch: 10 }, { wch: 25 }, { wch: 15 },
-        { wch: 25 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 15 },
-        { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 12 },
-        { wch: 12 }, { wch: 12 }, { wch: 15 }
-      ];
-      worksheet['!cols'] = wscols;
 
       const excelBuffer = XLSX.write(workbook, {
         bookType: "xlsx",
@@ -931,37 +961,62 @@ const VisitBillPage = () => {
         ];
       });
 
+      const totalSubtotal = filteredBills.reduce((sum, bill) => sum + safeNum(bill.subtotal), 0);
+      const totalItemsCount = filteredBills.reduce((sum, bill) => sum + (parseInt(bill.itemCount, 10) || 0), 0);
+
       callAutoTable(doc, {
         head: [tableColumn],
         body: tableRows,
+        foot: [[
+          'TOTAL',
+          `${filteredBills.length} Bills`,
+          '',
+          '',
+          `${totalItemsCount}`,
+          `Rs. ${totalSubtotal.toFixed(2)}`,
+          `Rs. ${totalDiscount.toFixed(2)}`,
+          `Rs. ${totalAmount.toFixed(2)}`,
+          `Rs. ${totalPaid.toFixed(2)}`,
+          `Rs. ${totalDue.toFixed(2)}`,
+          ''
+        ]],
+        showFoot: 'lastPage',
         startY: currentY,
         styles: {
           fontSize: 7.5,
           cellPadding: 3,
           font: 'helvetica',
           textColor: [30, 41, 59],
+          halign: 'left',
           overflow: 'ellipsize' // Default all cells to single-line ellipsize
         },
         headStyles: {
           fillColor: [30, 64, 175], // Deep Blue #1e40af
           textColor: [255, 255, 255],
-          fontStyle: 'bold'
+          fontStyle: 'bold',
+          halign: 'left'
+        },
+        footStyles: {
+          fillColor: [226, 232, 240],
+          textColor: [15, 23, 42],
+          fontStyle: 'bold',
+          halign: 'left'
         },
         alternateRowStyles: {
           fillColor: [248, 250, 252]
         },
         columnStyles: {
-          0: { halign: 'center', cellWidth: 26, overflow: 'linebreak' }, // Bill No (only field allowed to wrap)
-          1: { halign: 'center', cellWidth: 22, overflow: 'ellipsize' }, // Date
-          2: { halign: 'left',   cellWidth: 52, overflow: 'ellipsize' }, // Customer Name
-          3: { halign: 'center', cellWidth: 22, overflow: 'ellipsize' }, // Type
-          4: { halign: 'center', cellWidth: 14, overflow: 'ellipsize' }, // Items
-          5: { halign: 'right',  cellWidth: 25, overflow: 'ellipsize' }, // Subtotal
-          6: { halign: 'right',  cellWidth: 21, overflow: 'ellipsize' }, // Discount
-          7: { halign: 'right',  cellWidth: 25, overflow: 'ellipsize' }, // Total
-          8: { halign: 'right',  cellWidth: 22, overflow: 'ellipsize' }, // Paid
-          9: { halign: 'right',  cellWidth: 20, overflow: 'ellipsize' }, // Due
-          10: { halign: 'center', cellWidth: 20, overflow: 'ellipsize' }  // Method
+          0: { halign: 'left', cellWidth: 26, overflow: 'linebreak' }, // Bill No (only field allowed to wrap)
+          1: { halign: 'left', cellWidth: 22, overflow: 'ellipsize' }, // Date
+          2: { halign: 'left', cellWidth: 52, overflow: 'ellipsize' }, // Customer Name
+          3: { halign: 'left', cellWidth: 22, overflow: 'ellipsize' }, // Type
+          4: { halign: 'left', cellWidth: 14, overflow: 'ellipsize' }, // Items
+          5: { halign: 'left', cellWidth: 25, overflow: 'ellipsize' }, // Subtotal
+          6: { halign: 'left', cellWidth: 21, overflow: 'ellipsize' }, // Discount
+          7: { halign: 'left', cellWidth: 25, overflow: 'ellipsize' }, // Total
+          8: { halign: 'left', cellWidth: 22, overflow: 'ellipsize' }, // Paid
+          9: { halign: 'left', cellWidth: 20, overflow: 'ellipsize' }, // Due
+          10: { halign: 'left', cellWidth: 20, overflow: 'ellipsize' }  // Method
         },
         didDrawPage: (data) => {
           const pageCount = doc.internal.getNumberOfPages();
@@ -983,21 +1038,26 @@ const VisitBillPage = () => {
     }
   };
 
-  const handlePrintBill = (bill) => {
+  const handlePrintBill = async (bill) => {
     const printWindow = window.open('', '_blank');
-    
-    const processedBill = {
-      ...bill,
-      subtotal: parseFloat(bill.subtotal) || 0,
-      discountValue: parseFloat(bill.discountValue) || 0,
-      discountAmount: parseFloat(bill.discountAmount) || 0,
-      discountType: bill.discountType || 'amount',
-      tax: parseFloat(bill.tax) || 0,
-      total: parseFloat(bill.total) || 0,
-      paidAmount: parseFloat(bill.paidAmount) || 0,
-      changeAmount: parseFloat(bill.changeAmount) || 0,
-      dueAmount: (parseFloat(bill.total) || 0) - (parseFloat(bill.paidAmount) || 0)
-    };
+    if (!printWindow) {
+      showMessage("error", "❌ Pop-up blocked! Please allow pop-ups to print.");
+      return;
+    }
+
+    let billSource = bill;
+    if ((!bill?.items || bill.items.length === 0) && bill?.id) {
+      try {
+        const res = await api.get(`${API_BASE_URL}/billing/bills/${bill.id}`);
+        if (res.data) {
+          billSource = normalizeBillResponse(res.data, bill);
+        }
+      } catch (err) {
+        console.warn('Could not fetch full bill details for print, using list data:', err.message);
+      }
+    }
+
+    const processedBill = normalizeBillResponse(billSource, bill);
     
     // Format discount display
     let discountDisplay = '';
@@ -1007,6 +1067,7 @@ const VisitBillPage = () => {
       discountDisplay = `₹${processedBill.discountAmount.toFixed(2)}`;
     }
     
+    printWindow.document.open();
     printWindow.document.write(`
       <html>
         <head>
@@ -1227,6 +1288,117 @@ const VisitBillPage = () => {
             window.onload = function() { 
               setTimeout(function() {
                 window.print(); 
+                window.close();
+              }, 200);
+            }
+          </script>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
+  const handlePrintReport = () => {
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      showMessage("error", "❌ Pop-up blocked! Please allow pop-ups to print report.");
+      return;
+    }
+
+    const totalSubtotal = filteredBills.reduce((sum, b) => sum + safeNum(b.subtotal), 0);
+    const totalDiscount = filteredBills.reduce((sum, b) => sum + safeNum(b.discountAmount), 0);
+    const totalTax = filteredBills.reduce((sum, b) => sum + safeNum(b.tax), 0);
+    const totalAmount = filteredBills.reduce((sum, b) => sum + safeNum(b.total), 0);
+    const totalPaid = filteredBills.reduce((sum, b) => sum + safeNum(b.paidAmount), 0);
+    const totalDue = totalAmount - totalPaid;
+
+    printWindow.document.open();
+    printWindow.document.write(`
+      <html>
+        <head>
+          <title>Bill Reports - ${companyDetails.name}</title>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 20px; color: #111827; background: #fff; }
+            h1 { margin: 0 0 4px 0; font-size: 20px; color: #1e40af; }
+            .sub { font-size: 12px; color: #4b5563; margin-bottom: 14px; }
+            .cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 16px; }
+            .card { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; background: #f8fafc; }
+            .card-label { font-size: 10px; color: #64748b; font-weight: bold; }
+            .card-value { font-size: 13px; font-weight: bold; margin-top: 2px; color: #0f172a; }
+            table { width: 100%; border-collapse: collapse; font-size: 11px; }
+            th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+            th { background: #1e40af; color: #fff; }
+            td.num, th.num { text-align: right; }
+            tfoot td { background: #e2e8f0; font-weight: bold; font-size: 12px; border-top: 2px solid #0f172a; }
+            @media print { @page { size: landscape; margin: 10mm; } }
+          </style>
+        </head>
+        <body>
+          <h1>${companyDetails.name} - Bills & Sales Report</h1>
+          <div class="sub">Generated on: ${formatDateTime(new Date())} | Total Bills: ${filteredBills.length}</div>
+          <div class="cards">
+            <div class="card"><div class="card-label">TOTAL BILLS</div><div class="card-value">${filteredBills.length}</div></div>
+            <div class="card"><div class="card-label">TOTAL SALES</div><div class="card-value">₹${totalAmount.toFixed(2)}</div></div>
+            <div class="card"><div class="card-label">TOTAL DISCOUNT</div><div class="card-value">₹${totalDiscount.toFixed(2)}</div></div>
+            <div class="card"><div class="card-label">TOTAL RECEIVED</div><div class="card-value">₹${totalPaid.toFixed(2)}</div></div>
+            <div class="card"><div class="card-label">TOTAL DUE</div><div class="card-value">₹${totalDue.toFixed(2)}</div></div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Bill No.</th>
+                <th>Date</th>
+                <th>Customer</th>
+                <th>Type</th>
+                <th class="num">Items</th>
+                <th class="num">Subtotal</th>
+                <th class="num">Discount</th>
+                <th class="num">Tax</th>
+                <th class="num">Total</th>
+                <th class="num">Paid</th>
+                <th class="num">Due</th>
+                <th>Payment</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filteredBills.map(b => {
+                const due = safeNum(b.total) - safeNum(b.paidAmount);
+                return `
+                  <tr>
+                    <td>${b.billNumber || ''}</td>
+                    <td>${formatDate(b.createdAt)}</td>
+                    <td>${b.customerName || 'Walk-in Customer'}</td>
+                    <td>${(b.customerType || 'regular').toUpperCase()}</td>
+                    <td class="num">${b.itemCount || 0}</td>
+                    <td class="num">₹${safeNum(b.subtotal).toFixed(2)}</td>
+                    <td class="num">₹${safeNum(b.discountAmount).toFixed(2)}</td>
+                    <td class="num">₹${safeNum(b.tax).toFixed(2)}</td>
+                    <td class="num">₹${safeNum(b.total).toFixed(2)}</td>
+                    <td class="num">₹${safeNum(b.paidAmount).toFixed(2)}</td>
+                    <td class="num">₹${due.toFixed(2)}</td>
+                    <td>${(b.paymentMethod || 'cash').toUpperCase()}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="4">TOTAL</td>
+                <td class="num">${filteredBills.reduce((s, b) => s + (parseInt(b.itemCount, 10) || 0), 0)}</td>
+                <td class="num">₹${totalSubtotal.toFixed(2)}</td>
+                <td class="num">₹${totalDiscount.toFixed(2)}</td>
+                <td class="num">₹${totalTax.toFixed(2)}</td>
+                <td class="num">₹${totalAmount.toFixed(2)}</td>
+                <td class="num">₹${totalPaid.toFixed(2)}</td>
+                <td class="num">₹${totalDue.toFixed(2)}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+          <script>
+            window.onload = function() {
+              setTimeout(function() {
+                window.print();
                 window.close();
               }, 200);
             }
@@ -1939,6 +2111,14 @@ const VisitBillPage = () => {
           >
             <FileJson size={16} /> PDF
           </button>
+          <button 
+            style={{...styles.button, backgroundColor: '#6366f1', color: '#fff'}} 
+            onClick={handlePrintReport}
+            onMouseEnter={(e) => e.currentTarget.style.opacity = '0.8'}
+            onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
+          >
+            <Printer size={16} /> Print
+          </button>
         </div>
       </div>
 
@@ -2522,6 +2702,26 @@ const VisitBillPage = () => {
                 )}
               </tbody>
             </table>
+
+            {/* Bill Totals Summary */}
+            <div style={{
+              marginTop: '16px',
+              backgroundColor: '#111827',
+              borderRadius: '8px',
+              padding: '12px 16px',
+              border: '1px solid #374151',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, 1fr)',
+              gap: '10px',
+              fontSize: '13px'
+            }}>
+              <div><span style={{ color: '#9ca3af' }}>Subtotal:</span> <strong style={{ color: '#f9fafb' }}>₹{(selectedBill.subtotal || 0).toFixed(2)}</strong></div>
+              <div><span style={{ color: '#9ca3af' }}>Discount:</span> <strong style={{ color: '#f87171' }}>-₹{(selectedBill.discountAmount || 0).toFixed(2)}</strong></div>
+              <div><span style={{ color: '#9ca3af' }}>Tax:</span> <strong style={{ color: '#f9fafb' }}>₹{(selectedBill.tax || 0).toFixed(2)}</strong></div>
+              <div><span style={{ color: '#9ca3af' }}>Total:</span> <strong style={{ color: '#34d399', fontSize: '15px' }}>₹{(selectedBill.total || 0).toFixed(2)}</strong></div>
+              <div><span style={{ color: '#9ca3af' }}>Paid:</span> <strong style={{ color: '#60a5fa' }}>₹{(selectedBill.paidAmount || 0).toFixed(2)}</strong></div>
+              <div><span style={{ color: '#9ca3af' }}>Due:</span> <strong style={{ color: (selectedBill.dueAmount || 0) > 0 ? '#f87171' : '#34d399' }}>₹{(selectedBill.dueAmount || 0).toFixed(2)}</strong></div>
+            </div>
 
             {/* Payment History if available */}
             {selectedBill.payments && selectedBill.payments.length > 0 && (

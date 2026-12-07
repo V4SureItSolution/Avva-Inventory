@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import api from '../utils/api';
+import api, { API_BASE_URL } from '../utils/api';
 import { formatDate, formatTime, formatDateTime, parseDateTime } from '../utils/dateUtils';
 
 const ServiceBill = () => {
   // State management
   const [manualServices, setManualServices] = useState([]);
+  const [entryMode, setEntryMode] = useState('service'); // 'service' or 'item'
   
   // New service entry form
   const [newServiceName, setNewServiceName] = useState('');
@@ -12,6 +13,23 @@ const ServiceBill = () => {
   const [newServicePrice, setNewServicePrice] = useState('');
   const [newServiceGST, setNewServiceGST] = useState('18');
   const [newServiceCategory, setNewServiceCategory] = useState('General');
+
+  // New item entry form (matching Product "Add New Item" fields)
+  const [newItemName, setNewItemName] = useState('');
+  const [newItemModel, setNewItemModel] = useState('');
+  const [newItemType, setNewItemType] = useState('');
+  const [newItemWarranty, setNewItemWarranty] = useState('');
+  const [newItemBuyPrice, setNewItemBuyPrice] = useState('');
+  const [newItemSellPrice, setNewItemSellPrice] = useState('');
+  const [newItemQuantity, setNewItemQuantity] = useState('1');
+  const [newItemGST, setNewItemGST] = useState('0');
+  const [saveItemToInventory, setSaveItemToInventory] = useState(false);
+
+  // Attachment state for service bill entry
+  const [attachmentFile, setAttachmentFile] = useState(null);
+  const [attachmentPath, setAttachmentPath] = useState('');
+  const [attachmentName, setAttachmentName] = useState('');
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
   
   // Bill information
   const [billNumber, setBillNumber] = useState('');
@@ -91,6 +109,7 @@ const ServiceBill = () => {
   const billPaperRef = useRef(null);
   const downloadLinkRef = useRef(null);
   const serviceNameInputRef = useRef(null);
+  const attachmentInputRef = useRef(null);
 
 
   // Base styles (keeping your existing styles - I'll just show the changes needed)
@@ -1136,6 +1155,118 @@ const ServiceBill = () => {
     setTimeout(() => setSuccess(''), 2000);
   };
 
+  // Computed amount for new item (Sell Price × Quantity, matching Product Add New Item)
+  const newItemAmount = (
+    (parseFloat(newItemSellPrice) || 0) * (parseInt(newItemQuantity, 10) || 0)
+  ).toFixed(2);
+
+  // Add item (with Product "Add New Item" fields) to service bill
+  const addItemToServiceBill = async () => {
+    if (!newItemName.trim()) {
+      setError('Product name is required');
+      setTimeout(() => setError(''), 3000);
+      return;
+    }
+
+    const sellPrice = parseFloat(newItemSellPrice);
+    if (isNaN(sellPrice) || sellPrice <= 0) {
+      setError('Please enter a valid Sell Price');
+      setTimeout(() => setError(''), 3000);
+      return;
+    }
+
+    const buyPrice = parseFloat(newItemBuyPrice) || 0;
+    const quantity = parseInt(newItemQuantity, 10);
+    if (isNaN(quantity) || quantity <= 0) {
+      setError('Please enter a valid Quantity (at least 1)');
+      setTimeout(() => setError(''), 3000);
+      return;
+    }
+
+    const gstRate = parseFloat(newItemGST) || 0;
+    const gstAmount = (sellPrice * gstRate / 100) * quantity;
+    const total = (sellPrice * quantity) + gstAmount;
+
+    if (saveItemToInventory) {
+      try {
+        await api.post('/products', {
+          name: newItemName.trim(),
+          model: newItemModel.trim(),
+          type: newItemType.trim(),
+          watts: newItemWarranty.trim(),
+          buyPrice,
+          sellPrice,
+          quantity
+        });
+      } catch (err) {
+        console.error('Failed to save item to Products inventory:', err);
+        setError(err.response?.data?.errors?.join(', ') || err.response?.data?.error || 'Failed to save item to Products inventory');
+        setTimeout(() => setError(''), 4000);
+        return;
+      }
+    }
+
+    const detailParts = [
+      newItemModel.trim() ? `Model: ${newItemModel.trim()}` : '',
+      newItemType.trim() ? `Type: ${newItemType.trim()}` : '',
+      newItemWarranty.trim() ? `Warranty: ${newItemWarranty.trim()}` : ''
+    ].filter(Boolean);
+
+    const tempId = Date.now() + Math.floor(Math.random() * 1000);
+
+    setManualServices([
+      ...manualServices,
+      {
+        id: tempId,
+        name: newItemName.trim(),
+        description: detailParts.join(' | '),
+        category: newItemType.trim() || 'Item',
+        entryType: 'item',
+        model: newItemModel.trim(),
+        type: newItemType.trim(),
+        warranty: newItemWarranty.trim(),
+        buyPrice: buyPrice,
+        price: sellPrice,
+        gstRate: gstRate,
+        gstAmount: gstAmount,
+        quantity: quantity,
+        total: total,
+        isManual: true
+      }
+    ]);
+
+    setNewItemName('');
+    setNewItemModel('');
+    setNewItemType('');
+    setNewItemWarranty('');
+    setNewItemBuyPrice('');
+    setNewItemSellPrice('');
+    setNewItemQuantity('1');
+    setNewItemGST('0');
+    setSaveItemToInventory(false);
+
+    setSuccess('Item added to service bill');
+    setTimeout(() => setSuccess(''), 2000);
+  };
+
+  // Handle attachment selection
+  const handleAttachmentChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAttachmentFile(file);
+    setAttachmentName(file.name);
+    setAttachmentPath('');
+  };
+
+  const handleRemoveAttachment = () => {
+    setAttachmentFile(null);
+    setAttachmentPath('');
+    setAttachmentName('');
+    if (attachmentInputRef.current) {
+      attachmentInputRef.current.value = '';
+    }
+  };
+
   // Update quantity
   const updateQuantity = (serviceId, newQuantity) => {
     const service = manualServices.find(s => s.id === serviceId);
@@ -1310,6 +1441,22 @@ const ServiceBill = () => {
     setValidationErrors({});
 
     try {
+      // Upload attachment if a file is selected and not yet uploaded
+      let uploadedAttachmentPath = attachmentPath;
+      if (attachmentFile && !uploadedAttachmentPath) {
+        setUploadingAttachment(true);
+        const formData = new FormData();
+        formData.append('file', attachmentFile);
+        const uploadRes = await api.post('/service-bills/upload-attachment', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
+        if (uploadRes.data?.success && uploadRes.data?.attachmentPath) {
+          uploadedAttachmentPath = uploadRes.data.attachmentPath;
+          setAttachmentPath(uploadedAttachmentPath);
+        }
+        setUploadingAttachment(false);
+      }
+
       // Prepare bill data with correct field names for backend
       const billData = {
         customerName: customerName.trim() || 'Walk-in Customer',
@@ -1322,9 +1469,15 @@ const ServiceBill = () => {
         discountType: discountType === 'percentage' ? 'percentage' : 'amount',
         paidAmount: parseFloat(paidAmount) || 0,
         paymentMethod: paymentMethod,
+        attachment: uploadedAttachmentPath || null,
         items: activeServices.map(s => ({
           serviceName: s.name,
           serviceDescription: s.description || '',
+          entryType: s.entryType || 'service',
+          model: s.model || '',
+          type: s.type || '',
+          warranty: s.warranty || '',
+          buyPrice: s.buyPrice || 0,
           quantity: s.quantity,
           price: s.price,
           gst_rate: s.gstRate, // Using gst_rate as expected by backend
@@ -1372,6 +1525,7 @@ const ServiceBill = () => {
       
       return null;
     } finally {
+      setUploadingAttachment(false);
       setLoading(false);
     }
   };
@@ -1950,6 +2104,7 @@ const ServiceBill = () => {
       setLastGeneratedBill(null);
       setSavedBillId(null);
       setValidationErrors({});
+      handleRemoveAttachment();
       generateBillNumber();
     }
   };
@@ -2049,104 +2204,382 @@ const ServiceBill = () => {
         )}
         
         <div style={baseStyles.manualEntrySection}>
-          <h3 style={baseStyles.manualEntryTitle}>➕ Add Service Manually</h3>
-          
-          <div style={baseStyles.formGrid}>
-            <div style={baseStyles.formGroup}>
-              <label style={baseStyles.formLabel}>Service Name *</label>
-              <input
-                ref={serviceNameInputRef}
-                type="text"
+          <div style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '10px',
+            marginBottom: '15px',
+            borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+            paddingBottom: '10px',
+            flexWrap: 'wrap'
+          }}>
+            <h3 style={{...baseStyles.manualEntryTitle, marginBottom: 0, borderBottom: 'none', paddingBottom: 0}}>
+              {entryMode === 'service' ? '➕ Add Service Manually' : '📦 Add Item to Service Bill'}
+            </h3>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => setEntryMode('service')}
                 style={{
-                  ...baseStyles.formInput,
-                  ...(validationErrors.services ? baseStyles.formInputError : {})
+                  padding: '6px 12px',
+                  borderRadius: '6px',
+                  border: entryMode === 'service' ? '1px solid #6366f1' : '1px solid #334155',
+                  background: entryMode === 'service' ? 'linear-gradient(135deg, #6366f1, #4f46e5)' : '#0f172a',
+                  color: entryMode === 'service' ? '#ffffff' : '#94a3b8',
+                  fontSize: '12px',
+                  fontWeight: '700',
+                  cursor: 'pointer'
                 }}
-                value={newServiceName}
-                onChange={(e) => setNewServiceName(e.target.value)}
-                onKeyPress={handleKeyPress}
-                placeholder="e.g., Printer Repair, Scanner Service"
-                autoComplete="off"
-              />
-            </div>
-            
-            <div style={baseStyles.formGroup}>
-              <label style={baseStyles.formLabel}>Category</label>
-              <select
-                style={baseStyles.formSelect}
-                value={newServiceCategory}
-                onChange={(e) => setNewServiceCategory(e.target.value)}
               >
-                {serviceCategories.map(cat => (
-                  <option key={cat} value={cat}>{cat}</option>
-                ))}
-              </select>
+                🔧 Add Service
+              </button>
+              <button
+                type="button"
+                onClick={() => setEntryMode('item')}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '6px',
+                  border: entryMode === 'item' ? '1px solid #10b981' : '1px solid #334155',
+                  background: entryMode === 'item' ? 'linear-gradient(135deg, #10b981, #059669)' : '#0f172a',
+                  color: entryMode === 'item' ? '#ffffff' : '#94a3b8',
+                  fontSize: '12px',
+                  fontWeight: '700',
+                  cursor: 'pointer'
+                }}
+              >
+                📦 Add Item
+              </button>
             </div>
           </div>
-          
-          <div style={baseStyles.formGroup}>
-            <label style={baseStyles.formLabel}>Description (Optional)</label>
-            <textarea
-              style={baseStyles.formTextarea}
-              value={newServiceDescription}
-              onChange={(e) => setNewServiceDescription(e.target.value)}
-              onKeyPress={handleKeyPress}
-              placeholder="Brief description of the service"
-              rows="2"
+
+          {entryMode === 'service' ? (
+            <>
+              <div style={baseStyles.formGrid}>
+                <div style={baseStyles.formGroup}>
+                  <label style={baseStyles.formLabel}>Service Name *</label>
+                  <input
+                    ref={serviceNameInputRef}
+                    type="text"
+                    style={{
+                      ...baseStyles.formInput,
+                      ...(validationErrors.services ? baseStyles.formInputError : {})
+                    }}
+                    value={newServiceName}
+                    onChange={(e) => setNewServiceName(e.target.value)}
+                    onKeyPress={handleKeyPress}
+                    placeholder="e.g., Printer Repair, Scanner Service"
+                    autoComplete="off"
+                  />
+                </div>
+                
+                <div style={baseStyles.formGroup}>
+                  <label style={baseStyles.formLabel}>Category</label>
+                  <select
+                    style={baseStyles.formSelect}
+                    value={newServiceCategory}
+                    onChange={(e) => setNewServiceCategory(e.target.value)}
+                  >
+                    {serviceCategories.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              
+              <div style={baseStyles.formGroup}>
+                <label style={baseStyles.formLabel}>Description (Optional)</label>
+                <textarea
+                  style={baseStyles.formTextarea}
+                  value={newServiceDescription}
+                  onChange={(e) => setNewServiceDescription(e.target.value)}
+                  onKeyPress={handleKeyPress}
+                  placeholder="Brief description of the service"
+                  rows="2"
+                />
+              </div>
+              
+              <div style={baseStyles.formGrid}>
+                <div style={baseStyles.formGroup}>
+                  <label style={baseStyles.formLabel}>Price (₹) *</label>
+                  <input
+                    type="number"
+                    style={baseStyles.formInput}
+                    value={newServicePrice}
+                    onChange={(e) => setNewServicePrice(e.target.value)}
+                    onKeyPress={handleKeyPress}
+                    placeholder="0.00"
+                    min="0"
+                    step="0.01"
+                  />
+                </div>
+                
+                <div style={baseStyles.formGroup}>
+                  <label style={baseStyles.formLabel}>GST Rate (%)</label>
+                  <select
+                    style={baseStyles.formSelect}
+                    value={newServiceGST}
+                    onChange={(e) => setNewServiceGST(e.target.value)}
+                  >
+                    <option value="0">0% (No GST)</option>
+                    <option value="5">5%</option>
+                    <option value="12">12%</option>
+                    <option value="18">18%</option>
+                    <option value="28">28%</option>
+                  </select>
+                </div>
+              </div>
+              
+              <button
+                style={baseStyles.addButton}
+                onClick={addManualService}
+                onMouseEnter={(e) => e.currentTarget.style.background = 'linear-gradient(135deg, #059669, #047857)'}
+                onMouseLeave={(e) => e.currentTarget.style.background = 'linear-gradient(135deg, #10b981, #059669)'}
+              >
+                ➕ Add Service to Bill
+              </button>
+              
+              <p style={{fontSize: '12px', color: '#94a3b8', marginTop: '10px', textAlign: 'center'}}>
+                Press Enter to quickly add service
+              </p>
+            </>
+          ) : (
+            <>
+              <div style={baseStyles.formGrid}>
+                <div style={baseStyles.formGroup}>
+                  <label style={baseStyles.formLabel}>Product Name *</label>
+                  <input
+                    type="text"
+                    style={{
+                      ...baseStyles.formInput,
+                      ...(validationErrors.services ? baseStyles.formInputError : {})
+                    }}
+                    value={newItemName}
+                    onChange={(e) => setNewItemName(e.target.value)}
+                    placeholder="Enter product name"
+                    autoComplete="off"
+                  />
+                </div>
+
+                <div style={baseStyles.formGroup}>
+                  <label style={baseStyles.formLabel}>Model</label>
+                  <input
+                    type="text"
+                    style={baseStyles.formInput}
+                    value={newItemModel}
+                    onChange={(e) => setNewItemModel(e.target.value)}
+                    placeholder="Enter model"
+                  />
+                </div>
+
+                <div style={baseStyles.formGroup}>
+                  <label style={baseStyles.formLabel}>Type</label>
+                  <input
+                    type="text"
+                    style={baseStyles.formInput}
+                    value={newItemType}
+                    onChange={(e) => setNewItemType(e.target.value)}
+                    placeholder="Enter type"
+                  />
+                </div>
+
+                <div style={baseStyles.formGroup}>
+                  <label style={baseStyles.formLabel}>Warranty</label>
+                  <input
+                    type="text"
+                    style={baseStyles.formInput}
+                    value={newItemWarranty}
+                    onChange={(e) => setNewItemWarranty(e.target.value)}
+                    placeholder="Enter warranty period"
+                  />
+                </div>
+
+                <div style={baseStyles.formGroup}>
+                  <label style={baseStyles.formLabel}>Buy Price (₹)</label>
+                  <input
+                    type="number"
+                    style={baseStyles.formInput}
+                    value={newItemBuyPrice}
+                    onChange={(e) => setNewItemBuyPrice(e.target.value)}
+                    placeholder="0.00"
+                    min="0"
+                    step="0.01"
+                  />
+                </div>
+
+                <div style={baseStyles.formGroup}>
+                  <label style={baseStyles.formLabel}>Sell Price (₹) *</label>
+                  <input
+                    type="number"
+                    style={baseStyles.formInput}
+                    value={newItemSellPrice}
+                    onChange={(e) => setNewItemSellPrice(e.target.value)}
+                    placeholder="0.00"
+                    min="0"
+                    step="0.01"
+                  />
+                </div>
+
+                <div style={baseStyles.formGroup}>
+                  <label style={baseStyles.formLabel}>Quantity</label>
+                  <input
+                    type="number"
+                    style={baseStyles.formInput}
+                    value={newItemQuantity}
+                    onChange={(e) => setNewItemQuantity(e.target.value)}
+                    placeholder="0"
+                    min="1"
+                    step="1"
+                  />
+                </div>
+
+                <div style={baseStyles.formGroup}>
+                  <label style={baseStyles.formLabel}>Amount (₹)</label>
+                  <div style={{
+                    ...baseStyles.formInput,
+                    background: '#1e293b',
+                    color: '#34d399',
+                    fontWeight: '700'
+                  }}>
+                    ₹{newItemAmount}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '12px',
+                marginBottom: '10px',
+                flexWrap: 'wrap'
+              }}>
+                <div style={{ ...baseStyles.formGroup, flex: '1 1 180px', marginBottom: 0 }}>
+                  <label style={baseStyles.formLabel}>GST Rate (%)</label>
+                  <select
+                    style={baseStyles.formSelect}
+                    value={newItemGST}
+                    onChange={(e) => setNewItemGST(e.target.value)}
+                  >
+                    <option value="0">0% (No GST)</option>
+                    <option value="5">5%</option>
+                    <option value="12">12%</option>
+                    <option value="18">18%</option>
+                    <option value="28">28%</option>
+                  </select>
+                </div>
+
+                <label style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  color: '#cbd5e1',
+                  fontSize: '12px',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  marginTop: '18px'
+                }}>
+                  <input
+                    type="checkbox"
+                    checked={saveItemToInventory}
+                    onChange={(e) => setSaveItemToInventory(e.target.checked)}
+                  />
+                  Also save to Products inventory
+                </label>
+              </div>
+
+              <button
+                style={baseStyles.addButton}
+                onClick={addItemToServiceBill}
+                onMouseEnter={(e) => e.currentTarget.style.background = 'linear-gradient(135deg, #059669, #047857)'}
+                onMouseLeave={(e) => e.currentTarget.style.background = 'linear-gradient(135deg, #10b981, #059669)'}
+              >
+                ➕ Add Item to Bill
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Service Bill Attachment Section */}
+        <div style={{
+          ...baseStyles.manualEntrySection,
+          marginBottom: '20px',
+          border: '1px solid rgba(56, 189, 248, 0.25)'
+        }}>
+          <h3 style={{...baseStyles.manualEntryTitle, fontSize: '15px'}}>
+            📎 Service Bill Attachment (Optional)
+          </h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <input
+              ref={attachmentInputRef}
+              type="file"
+              accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt"
+              onChange={handleAttachmentChange}
+              style={{
+                ...baseStyles.formInput,
+                flex: 1,
+                padding: '8px 10px',
+                fontSize: '13px',
+                cursor: 'pointer'
+              }}
             />
-          </div>
-          
-          <div style={baseStyles.formGrid}>
-            <div style={baseStyles.formGroup}>
-              <label style={baseStyles.formLabel}>Price (₹) *</label>
-              <input
-                type="number"
-                style={baseStyles.formInput}
-                value={newServicePrice}
-                onChange={(e) => setNewServicePrice(e.target.value)}
-                onKeyPress={handleKeyPress}
-                placeholder="0.00"
-                min="0"
-                step="0.01"
-              />
-            </div>
-            
-            <div style={baseStyles.formGroup}>
-              <label style={baseStyles.formLabel}>GST Rate (%)</label>
-              <select
-                style={baseStyles.formSelect}
-                value={newServiceGST}
-                onChange={(e) => setNewServiceGST(e.target.value)}
+            {(attachmentFile || attachmentPath) && (
+              <button
+                type="button"
+                onClick={handleRemoveAttachment}
+                style={{
+                  background: 'linear-gradient(135deg, #ef4444, #dc2626)',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '8px 12px',
+                  fontSize: '12px',
+                  fontWeight: '700',
+                  cursor: 'pointer'
+                }}
               >
-                <option value="0">0% (No GST)</option>
-                <option value="5">5%</option>
-                <option value="12">12%</option>
-                <option value="18">18%</option>
-                <option value="28">28%</option>
-              </select>
-            </div>
+                ✕ Remove
+              </button>
+            )}
           </div>
-          
-          <button
-            style={baseStyles.addButton}
-            onClick={addManualService}
-            onMouseEnter={(e) => e.currentTarget.style.background = 'linear-gradient(135deg, #059669, #047857)'}
-            onMouseLeave={(e) => e.currentTarget.style.background = 'linear-gradient(135deg, #10b981, #059669)'}
-          >
-            ➕ Add Service to Bill
-          </button>
-          
-          <p style={{fontSize: '12px', color: '#94a3b8', marginTop: '10px', textAlign: 'center'}}>
-            Press Enter to quickly add service
+          {(attachmentName || attachmentPath) && (
+            <div style={{
+              marginTop: '8px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: '12px',
+              color: '#38bdf8',
+              background: 'rgba(56, 189, 248, 0.08)',
+              padding: '8px 10px',
+              borderRadius: '6px'
+            }}>
+              <span>📄 {attachmentName || attachmentPath.split('/').pop()}</span>
+              {attachmentPath && (
+                <a
+                  href={`${API_BASE_URL.replace(/\/api$/, '')}${attachmentPath}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: '#34d399', fontWeight: '700', textDecoration: 'underline' }}
+                >
+                  View Attachment
+                </a>
+              )}
+              {uploadingAttachment && <span style={{ color: '#fbbf24' }}>Uploading...</span>}
+            </div>
+          )}
+          <p style={{ fontSize: '11px', color: '#94a3b8', marginTop: '6px', marginBottom: 0 }}>
+            Supported: PDF, Images (PNG/JPG), Word, Excel, CSV, TXT
           </p>
         </div>
         
         <div style={baseStyles.selectedProducts}>
           <h3 style={baseStyles.selectedProductsTitle}>
-            🛠️ Services in Bill ({activeServices.length} active / {manualServices.length} total)
+            🛠️ Services &amp; Items in Bill ({activeServices.length} active / {manualServices.length} total)
           </h3>
           <div style={baseStyles.selectedItemsList}>
             {manualServices.length === 0 ? (
-              <p style={baseStyles.noItems}>No services added yet. Fill the form above to add services.</p>
+              <p style={baseStyles.noItems}>No services or items added yet. Fill the form above to add.</p>
             ) : (
               manualServices.map(service => (
                 <div 
@@ -2159,12 +2592,18 @@ const ServiceBill = () => {
                   <div style={baseStyles.itemInfo}>
                     <span style={baseStyles.itemName}>
                       {service.name}
-                      <span style={baseStyles.itemCategory}> [{service.category}]</span>
+                      <span style={{
+                        ...baseStyles.itemCategory,
+                        color: service.entryType === 'item' ? '#34d399' : '#38bdf8'
+                      }}>
+                        {' '}[{service.entryType === 'item' ? 'ITEM' : service.category}]
+                      </span>
                     </span>
                     {service.description && (
                       <span style={baseStyles.itemDescription}>
-                        {service.description.substring(0, 20)}
-                        {service.description.length > 20 ? '...' : ''}
+                        {service.description.length > 45
+                          ? service.description.substring(0, 45) + '...'
+                          : service.description}
                       </span>
                     )}
                     {service.gstRate > 0 && (

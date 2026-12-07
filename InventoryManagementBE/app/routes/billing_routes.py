@@ -2,6 +2,7 @@ from flask import Blueprint, request, jsonify, make_response, send_from_director
 from werkzeug.utils import secure_filename
 import os
 from app.models.billing import Bill, BillItem, Payment
+from app.models.customer import Customer
 from app.models.product import Product
 from app.models.current_company import Company
 from app import db
@@ -124,8 +125,23 @@ def get_customer_by_phone(phone_number):
     try:
         if not phone_number:
             return jsonify({"error": "Phone number is required"}), 400
-        
-        # Find existing bills with this phone number (get the most recent)
+
+        # Check persisted Customer table first
+        customer_record = Customer.query.filter_by(phone=phone_number, is_active=True).first()
+        if customer_record:
+            return jsonify({
+                'exists': True,
+                'customer': {
+                    'name': customer_record.name,
+                    'phone': customer_record.phone or '',
+                    'email': customer_record.email or '',
+                    'gst': customer_record.gst or '',
+                    'address': customer_record.address or '',
+                    'type': customer_record.customer_type or 'regular'
+                }
+            }), 200
+
+        # Fallback to existing bills with this phone number (get the most recent)
         existing_customer = Bill.query.filter_by(customer_phone=phone_number).order_by(Bill.created_at.desc()).first()
         
         if existing_customer:
@@ -375,7 +391,21 @@ def update_customer_info(phone_number):
                 bill.customer_address = data.get('address')
             if data.get('type'):
                 bill.customer_type = data.get('type')
-        
+
+        # Also keep Customer table in sync if record exists
+        customer_record = Customer.query.filter_by(phone=phone_number, is_active=True).first()
+        if customer_record:
+            if data.get('name'):
+                customer_record.name = data.get('name')
+            if 'email' in data:
+                customer_record.email = data.get('email') or ''
+            if 'gst' in data:
+                customer_record.gst = data.get('gst') or ''
+            if 'address' in data:
+                customer_record.address = data.get('address') or ''
+            if data.get('type'):
+                customer_record.customer_type = data.get('type')
+
         db.session.commit()
         
         return jsonify({
@@ -868,6 +898,130 @@ def cancel_bill(bill_id):
     except Exception as e:
         db.session.rollback()
         print(f"Cancel bill error: {str(e)}")
+        return jsonify({"error": str(e)}), 400
+
+
+# ------------------ UPDATE SALES BILL ------------------
+@billing_bp.route("/billing/bills/<int:bill_id>", methods=["PUT"])
+def update_bill(bill_id):
+    """Update an existing sales bill (customer, vehicle, items, discount, tax, payment)"""
+    try:
+        bill = Bill.query.get(bill_id)
+        if not bill:
+            return jsonify({"error": "Bill not found"}), 404
+
+        data = request.get_json() or {}
+
+        if not data.get('customerName') or not str(data.get('customerName')).strip():
+            return jsonify({"error": "Customer name is required"}), 400
+
+        bill.customer_name = str(data['customerName']).strip()
+        bill.customer_phone = data.get('customerPhone', bill.customer_phone or '')
+        bill.customer_email = data.get('customerEmail', bill.customer_email or '')
+        bill.customer_gst = data.get('customerGST', bill.customer_gst or '')
+        bill.customer_address = data.get('customerAddress', bill.customer_address or '')
+        bill.customer_type = data.get('customerType', bill.customer_type or 'regular')
+        bill.vehicle_name = data.get('vehicleName', bill.vehicle_name or '')
+        bill.vehicle_number = data.get('vehicleNumber', bill.vehicle_number or '')
+
+        if 'discount' in data:
+            bill.discount = float(data.get('discount') or 0)
+        if 'discountType' in data:
+            bill.discount_type = data.get('discountType') or 'amount'
+        if 'tax' in data:
+            bill.tax = float(data.get('tax') or 0)
+        if 'taxType' in data:
+            bill.tax_type = data.get('taxType') or 'percentage'
+        if 'paidAmount' in data:
+            bill.paid_amount = float(data.get('paidAmount') or 0)
+        if 'paymentMethod' in data:
+            bill.payment_method = data.get('paymentMethod') or 'cash'
+
+        if 'items' in data:
+            items_data = data.get('items') or []
+            if not items_data:
+                return jsonify({"error": "At least one item is required"}), 400
+
+            # Restore uncompleted stock for existing items before replacing
+            for old_item in list(bill.items):
+                if old_item.item_status != 'completed':
+                    old_product = Product.query.get(old_item.product_id)
+                    if old_product:
+                        old_product.quantity += old_item.quantity
+                db.session.delete(old_item)
+
+            db.session.flush()
+
+            for item_data in items_data:
+                product_id = item_data.get('productId') or item_data.get('product_id')
+                product = Product.query.get(product_id) if product_id else None
+                if not product:
+                    db.session.rollback()
+                    return jsonify({"error": f"Product with ID {product_id} not found"}), 404
+
+                quantity = int(item_data.get('quantity') or 0)
+                if quantity <= 0:
+                    db.session.rollback()
+                    return jsonify({"error": f"Invalid quantity for {product.name}"}), 400
+
+                item_status = item_data.get('itemStatus') or item_data.get('item_status') or 'pending'
+                if item_status != 'completed':
+                    if product.quantity < quantity:
+                        db.session.rollback()
+                        return jsonify({"error": f"Insufficient stock for {product.name}. Available: {product.quantity}"}), 400
+                    product.quantity -= quantity
+
+                sell_price = float(item_data.get('sellPrice', item_data.get('sell_price', product.sell_price)) or 0)
+                item_total = sell_price * quantity
+
+                new_item = BillItem(
+                    bill_id=bill.id,
+                    product_id=product.id,
+                    product_name=item_data.get('productName') or item_data.get('product_name') or product.name,
+                    product_model=item_data.get('productModel') or item_data.get('product_model') or product.model or '',
+                    product_type=item_data.get('productType') or item_data.get('product_type') or product.type or '',
+                    sell_price=sell_price,
+                    quantity=quantity,
+                    total=item_total,
+                    item_status=item_status
+                )
+                db.session.add(new_item)
+
+            db.session.flush()
+
+        db.session.refresh(bill)
+        bill.calculate_totals()
+        bill.updated_at = datetime.utcnow()
+        db.session.commit()
+
+        items_out = [{
+            'id': item.id,
+            'product_id': item.product_id,
+            'product_name': item.product_name,
+            'product_model': item.product_model,
+            'product_type': item.product_type,
+            'sell_price': item.sell_price,
+            'quantity': item.quantity,
+            'total': item.total,
+            'item_status': item.item_status
+        } for item in bill.items]
+
+        bill_dict = bill.to_dict()
+        bill_dict['items'] = items_out
+
+        return jsonify({
+            'success': True,
+            'message': 'Bill updated successfully',
+            'bill': bill_dict
+        }), 200
+
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({"error": f"Invalid numeric value: {str(e)}"}), 400
+    except Exception as e:
+        db.session.rollback()
+        print(f"Update bill error: {str(e)}")
+        print(traceback.format_exc())
         return jsonify({"error": str(e)}), 400
 
 
@@ -1390,3 +1544,215 @@ def download_bill_pdf(filename):
     except Exception as e:
         print(f"Download bill PDF error: {str(e)}")
         return jsonify({'error': 'PDF not found'}), 404
+
+
+# ------------------ PERSISTENT CUSTOMER DETAILS CRUD ------------------
+def _customer_identity_key(phone, name):
+    clean_phone = (phone or '').strip()
+    if clean_phone:
+        return f"phone:{clean_phone}"
+    clean_name = (name or '').strip().lower()
+    return f"name:{clean_name}" if clean_name else None
+
+
+def _sync_customers_from_bills():
+    """Ensure every customer present in bills has a persistent Customer row."""
+    existing_customers = Customer.query.all()
+    known_keys = set()
+    for c in existing_customers:
+        key = _customer_identity_key(c.phone, c.name)
+        if key:
+            known_keys.add(key)
+
+    bills = Bill.query.order_by(Bill.created_at.desc()).all()
+    created_any = False
+    for bill in bills:
+        key = _customer_identity_key(bill.customer_phone, bill.customer_name)
+        if not key or key in known_keys:
+            continue
+        known_keys.add(key)
+        db.session.add(Customer(
+            name=(bill.customer_name or 'Unknown Customer').strip(),
+            phone=(bill.customer_phone or '').strip(),
+            email=(bill.customer_email or '').strip(),
+            gst=(bill.customer_gst or '').strip(),
+            address=(bill.customer_address or '').strip(),
+            customer_type=bill.customer_type or 'regular',
+            is_active=True
+        ))
+        created_any = True
+
+    if created_any:
+        db.session.commit()
+
+
+def _compute_customer_bill_stats(customer):
+    """Aggregate totalSpent, billCount, and lastBillDate for a Customer."""
+    phone = (customer.phone or '').strip()
+    name = (customer.name or '').strip()
+
+    if phone:
+        matching_bills = Bill.query.filter(Bill.customer_phone == phone).all()
+    elif name:
+        matching_bills = Bill.query.filter(
+            func.lower(Bill.customer_name) == name.lower(),
+            or_(Bill.customer_phone.is_(None), Bill.customer_phone == '')
+        ).all()
+    else:
+        matching_bills = []
+
+    total_spent = sum(float(b.total or 0) for b in matching_bills)
+    bill_count = len(matching_bills)
+    last_bill_date = max((b.created_at for b in matching_bills if b.created_at), default=None)
+    return total_spent, bill_count, last_bill_date
+
+
+@billing_bp.route("/customers", methods=["GET"])
+def list_customers():
+    """List all active persisted customers with aggregated bill stats."""
+    try:
+        _sync_customers_from_bills()
+        customers = Customer.query.filter_by(is_active=True).order_by(Customer.id.desc()).all()
+        result = []
+        for cust in customers:
+            total_spent, bill_count, last_bill_date = _compute_customer_bill_stats(cust)
+            result.append(cust.to_dict(total_spent, bill_count, last_bill_date))
+        return jsonify({'success': True, 'customers': result}), 200
+    except Exception as e:
+        db.session.rollback()
+        print(f"List customers error: {str(e)}")
+        return jsonify({'error': 'Failed to fetch customers'}), 500
+
+
+@billing_bp.route("/customers", methods=["POST"])
+def create_customer():
+    """Create a new persisted customer."""
+    try:
+        data = request.get_json() or {}
+        name = (data.get('customerName') or data.get('name') or '').strip()
+        if not name:
+            return jsonify({'error': 'Customer name is required'}), 400
+
+        phone = (data.get('customerPhone') or data.get('phone') or '').strip()
+        email = (data.get('customerEmail') or data.get('email') or '').strip()
+        gst = (data.get('customerGST') or data.get('gst') or '').strip()
+        address = (data.get('customerAddress') or data.get('address') or '').strip()
+        customer_type = (data.get('customerType') or data.get('type') or 'regular').strip() or 'regular'
+
+        # Reactivate if an inactive customer with same phone exists
+        existing = Customer.query.filter_by(phone=phone).first() if phone else None
+        if existing:
+            if existing.is_active:
+                return jsonify({'error': f'Customer with phone {phone} already exists'}), 400
+            existing.name = name
+            existing.email = email
+            existing.gst = gst
+            existing.address = address
+            existing.customer_type = customer_type
+            existing.is_active = True
+            existing.updated_at = datetime.utcnow()
+            customer = existing
+        else:
+            customer = Customer(
+                name=name,
+                phone=phone,
+                email=email,
+                gst=gst,
+                address=address,
+                customer_type=customer_type,
+                is_active=True
+            )
+            db.session.add(customer)
+
+        db.session.commit()
+        total_spent, bill_count, last_bill_date = _compute_customer_bill_stats(customer)
+        return jsonify({
+            'success': True,
+            'message': 'Customer added successfully',
+            'customer': customer.to_dict(total_spent, bill_count, last_bill_date)
+        }), 201
+    except Exception as e:
+        db.session.rollback()
+        print(f"Create customer error: {str(e)}")
+        return jsonify({'error': str(e)}), 400
+
+
+@billing_bp.route("/customers/<int:customer_id>", methods=["PUT"])
+def update_customer_record(customer_id):
+    """Update customer details persistently and sync matching Bill records."""
+    try:
+        customer = Customer.query.get(customer_id)
+        if not customer or not customer.is_active:
+            return jsonify({'error': 'Customer not found'}), 404
+
+        data = request.get_json() or {}
+        new_name = (data.get('customerName') or data.get('name') or '').strip()
+        if not new_name:
+            return jsonify({'error': 'Customer name is required'}), 400
+
+        old_phone = (customer.phone or '').strip()
+        old_name = (customer.name or '').strip()
+
+        new_phone = (data.get('customerPhone') if 'customerPhone' in data else data.get('phone', old_phone) or '').strip()
+        new_email = (data.get('customerEmail') if 'customerEmail' in data else data.get('email', customer.email or '') or '').strip()
+        new_gst = (data.get('customerGST') if 'customerGST' in data else data.get('gst', customer.gst or '') or '').strip()
+        new_address = (data.get('customerAddress') if 'customerAddress' in data else data.get('address', customer.address or '') or '').strip()
+        new_type = (data.get('customerType') or data.get('type') or customer.customer_type or 'regular').strip()
+
+        customer.name = new_name
+        customer.phone = new_phone
+        customer.email = new_email
+        customer.gst = new_gst
+        customer.address = new_address
+        customer.customer_type = new_type
+        customer.updated_at = datetime.utcnow()
+
+        # Propagate changes to matching Bill rows so reports/bills stay consistent
+        if old_phone:
+            matching_bills = Bill.query.filter(Bill.customer_phone == old_phone).all()
+        elif old_name:
+            matching_bills = Bill.query.filter(
+                func.lower(Bill.customer_name) == old_name.lower(),
+                or_(Bill.customer_phone.is_(None), Bill.customer_phone == '')
+            ).all()
+        else:
+            matching_bills = []
+
+        for bill in matching_bills:
+            bill.customer_name = new_name
+            bill.customer_phone = new_phone
+            bill.customer_email = new_email
+            bill.customer_gst = new_gst
+            bill.customer_address = new_address
+            bill.customer_type = new_type
+
+        db.session.commit()
+
+        total_spent, bill_count, last_bill_date = _compute_customer_bill_stats(customer)
+        return jsonify({
+            'success': True,
+            'message': 'Customer updated successfully',
+            'customer': customer.to_dict(total_spent, bill_count, last_bill_date)
+        }), 200
+    except Exception as e:
+        db.session.rollback()
+        print(f"Update customer record error: {str(e)}")
+        return jsonify({'error': str(e)}), 400
+
+
+@billing_bp.route("/customers/<int:customer_id>", methods=["DELETE"])
+def delete_customer_record(customer_id):
+    """Soft-delete a customer so they don't reappear when navigating between modules."""
+    try:
+        customer = Customer.query.get(customer_id)
+        if not customer or not customer.is_active:
+            return jsonify({'error': 'Customer not found'}), 404
+
+        customer.is_active = False
+        customer.updated_at = datetime.utcnow()
+        db.session.commit()
+        return jsonify({'success': True, 'message': 'Customer deleted successfully'}), 200
+    except Exception as e:
+        db.session.rollback()
+        print(f"Delete customer record error: {str(e)}")
+        return jsonify({'error': str(e)}), 400

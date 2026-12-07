@@ -22,12 +22,15 @@ import {
   Wallet,
   Building2,
   RotateCcw,
-  Trash2
+  Trash2,
+  Edit,
+  Plus
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import api from '../utils/api';
+import { leftAlignWorksheet } from '../utils/exportUtils';
 
 const EmployeeBill = () => {
   const [bills, setBills] = useState([]);
@@ -51,6 +54,13 @@ const EmployeeBill = () => {
   const [deletingBillId, setDeletingBillId] = useState(null);
   const [successMsg, setSuccessMsg] = useState('');
   const refreshTimerRef = useRef(null);
+
+  // Edit modal state
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingBill, setEditingBill] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [productSearch, setProductSearch] = useState('');
+  const [productSearchResults, setProductSearchResults] = useState([]);
 
   const rowsPerPage = 15;
 
@@ -226,21 +236,251 @@ const EmployeeBill = () => {
     }
   };
 
+  // Normalize bill response from /billing/bills/:id (supports both flat and nested to_dict)
+  const normalizeSalesBill = (billData) => {
+    if (!billData) return null;
+    const summary = billData.summary || {};
+    const payment = billData.payment || {};
+    const customer = billData.customer || {};
+    const vehicle = billData.vehicle || {};
+
+    return {
+      ...billData,
+      billNumber: billData.billNumber || billData.bill_number,
+      customerName: billData.customerName || billData.customer_name || customer.name || 'Walk-in Customer',
+      customerPhone: billData.customerPhone || billData.customer_phone || customer.phone || '',
+      customerEmail: billData.customerEmail || billData.customer_email || customer.email || '',
+      customerGST: billData.customerGST || billData.customer_gst || customer.gst || '',
+      customerAddress: billData.customerAddress || billData.customer_address || customer.address || '',
+      customerType: billData.customerType || billData.customer_type || customer.type || 'regular',
+      vehicleName: billData.vehicleName || billData.vehicle_name || vehicle.name || '',
+      vehicleNumber: billData.vehicleNumber || billData.vehicle_number || vehicle.number || '',
+      subtotal: parseFloat(billData.subtotal ?? summary.subtotal ?? 0) || 0,
+      discount: parseFloat(billData.discount ?? summary.discount ?? 0) || 0,
+      discountType: billData.discountType || billData.discount_type || summary.discountType || 'amount',
+      tax: parseFloat(billData.tax ?? summary.tax ?? 0) || 0,
+      taxType: billData.taxType || billData.tax_type || summary.taxType || 'percentage',
+      total: parseFloat(billData.total ?? summary.total ?? 0) || 0,
+      paidAmount: parseFloat(billData.paidAmount ?? billData.paid_amount ?? payment.paidAmount ?? 0) || 0,
+      paymentMethod: billData.paymentMethod || billData.payment_method || payment.method || 'cash',
+      paymentStatus: billData.paymentStatus || billData.payment_status || payment.status || 'pending',
+    };
+  };
+
   // View bill details
   const viewBillDetails = async (billId) => {
     try {
       const response = await api.get(`/billing/bills/${billId}`);
       if (response.data) {
-        setSelectedBill(response.data);
+        setSelectedBill(normalizeSalesBill(response.data));
         setDialogOpen(true);
       }
     } catch (err) {
       console.error('Error fetching bill details:', err);
       const fallbackBill = bills.find(b => b.id === billId);
       if (fallbackBill) {
-        setSelectedBill(fallbackBill);
+        setSelectedBill(normalizeSalesBill(fallbackBill));
         setDialogOpen(true);
       }
+    }
+  };
+
+  // Open Edit Modal for a sales bill
+  const openEditModal = async (billOrId) => {
+    setError(null);
+    try {
+      const id = typeof billOrId === 'object' ? billOrId?.id : billOrId;
+      if (!id) return;
+
+      let fullBill = typeof billOrId === 'object' && Array.isArray(billOrId.items)
+        ? normalizeSalesBill(billOrId)
+        : null;
+
+      if (!fullBill) {
+        const res = await api.get(`/billing/bills/${id}`);
+        fullBill = normalizeSalesBill(res.data);
+      }
+      if (!fullBill) return;
+
+      setEditingBill({
+        id: fullBill.id,
+        billNumber: fullBill.billNumber,
+        customerName: fullBill.customerName || '',
+        customerPhone: fullBill.customerPhone || '',
+        customerEmail: fullBill.customerEmail || '',
+        customerGST: fullBill.customerGST || '',
+        customerAddress: fullBill.customerAddress || '',
+        customerType: fullBill.customerType || 'regular',
+        vehicleName: fullBill.vehicleName || '',
+        vehicleNumber: fullBill.vehicleNumber || '',
+        discount: parseFloat(fullBill.discount || 0),
+        discountType: fullBill.discountType || 'amount',
+        tax: parseFloat(fullBill.tax || 0),
+        taxType: fullBill.taxType || 'percentage',
+        paidAmount: parseFloat(fullBill.paidAmount || 0),
+        paymentMethod: fullBill.paymentMethod || 'cash',
+        items: (fullBill.items || []).map((it, idx) => ({
+          tempId: it.id || `sales-edit-${Date.now()}-${idx}`,
+          productId: it.product_id || it.productId,
+          productName: it.product_name || it.productName || it.name || 'Product',
+          productModel: it.product_model || it.productModel || it.model || '',
+          productType: it.product_type || it.productType || it.type || '',
+          sellPrice: parseFloat(it.sell_price ?? it.sellPrice ?? it.price ?? 0) || 0,
+          quantity: parseInt(it.quantity || 1, 10) || 1,
+          itemStatus: it.item_status || it.itemStatus || 'pending',
+        })),
+      });
+      setProductSearch('');
+      setProductSearchResults([]);
+      setDialogOpen(false);
+      setShowEditModal(true);
+    } catch (err) {
+      console.error('Error loading sales bill for edit:', err);
+      setError(err.response?.data?.error || 'Failed to load bill for editing');
+    }
+  };
+
+  const handleEditFieldChange = (field, value) => {
+    setEditingBill((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleEditItemChange = (tempId, field, value) => {
+    setEditingBill((prev) => ({
+      ...prev,
+      items: prev.items.map((it) => (it.tempId === tempId ? { ...it, [field]: value } : it)),
+    }));
+  };
+
+  const handleRemoveEditItem = (tempId) => {
+    setEditingBill((prev) => {
+      if (prev.items.length <= 1) return prev;
+      return { ...prev, items: prev.items.filter((it) => it.tempId !== tempId) };
+    });
+  };
+
+  const handleSearchProductsForEdit = async (q) => {
+    setProductSearch(q);
+    if (!q.trim()) {
+      setProductSearchResults([]);
+      return;
+    }
+    try {
+      const res = await api.get(`/billing/search-products?q=${encodeURIComponent(q.trim())}`);
+      setProductSearchResults(Array.isArray(res.data) ? res.data : (res.data?.products || []));
+    } catch (err) {
+      console.error('Product search error:', err);
+      setProductSearchResults([]);
+    }
+  };
+
+  const handleAddProductToEditBill = (product) => {
+    setEditingBill((prev) => {
+      const existing = prev.items.find((it) => it.productId === product.id);
+      if (existing) {
+        return {
+          ...prev,
+          items: prev.items.map((it) =>
+            it.productId === product.id
+              ? { ...it, quantity: (parseInt(it.quantity, 10) || 0) + 1 }
+              : it
+          ),
+        };
+      }
+      return {
+        ...prev,
+        items: [
+          ...prev.items,
+          {
+            tempId: `sales-new-${Date.now()}-${product.id}`,
+            productId: product.id,
+            productName: product.name,
+            productModel: product.model || '',
+            productType: product.type || '',
+            sellPrice: parseFloat(product.sellPrice ?? product.sell_price ?? 0) || 0,
+            quantity: 1,
+            itemStatus: 'pending',
+          },
+        ],
+      };
+    });
+    setProductSearch('');
+    setProductSearchResults([]);
+  };
+
+  const editSalesTotals = useMemo(() => {
+    if (!editingBill) return { subtotal: 0, discountAmount: 0, taxAmount: 0, total: 0, due: 0 };
+    const subtotal = (editingBill.items || []).reduce(
+      (sum, it) => sum + ((parseFloat(it.sellPrice) || 0) * (parseInt(it.quantity, 10) || 0)),
+      0
+    );
+    const disc = parseFloat(editingBill.discount) || 0;
+    const discountAmount = editingBill.discountType === 'percentage'
+      ? (subtotal * disc) / 100
+      : Math.min(disc, subtotal);
+    const taxVal = parseFloat(editingBill.tax) || 0;
+    const taxAmount = editingBill.taxType === 'percentage'
+      ? ((subtotal - discountAmount) * taxVal) / 100
+      : taxVal;
+    const total = Math.max(0, subtotal - discountAmount + taxAmount);
+    const paid = parseFloat(editingBill.paidAmount) || 0;
+    return { subtotal, discountAmount, taxAmount, total, due: Math.max(0, total - paid) };
+  }, [editingBill]);
+
+  const handleSaveEditBill = async () => {
+    if (!editingBill) return;
+    if (!editingBill.customerName.trim()) {
+      setError('Customer name is required');
+      return;
+    }
+    if (!editingBill.items || editingBill.items.length === 0) {
+      setError('At least one item is required');
+      return;
+    }
+
+    setSavingEdit(true);
+    setError(null);
+    try {
+      const payload = {
+        customerName: editingBill.customerName.trim(),
+        customerPhone: editingBill.customerPhone.trim(),
+        customerEmail: editingBill.customerEmail.trim(),
+        customerGST: editingBill.customerGST.trim(),
+        customerAddress: editingBill.customerAddress.trim(),
+        customerType: editingBill.customerType || 'regular',
+        vehicleName: editingBill.vehicleName.trim(),
+        vehicleNumber: editingBill.vehicleNumber.trim(),
+        discount: parseFloat(editingBill.discount) || 0,
+        discountType: editingBill.discountType || 'amount',
+        tax: parseFloat(editingBill.tax) || 0,
+        taxType: editingBill.taxType || 'percentage',
+        paidAmount: parseFloat(editingBill.paidAmount) || 0,
+        paymentMethod: editingBill.paymentMethod || 'cash',
+        items: editingBill.items.map((it) => ({
+          productId: it.productId,
+          productName: it.productName,
+          productModel: it.productModel,
+          productType: it.productType,
+          sellPrice: parseFloat(it.sellPrice) || 0,
+          quantity: parseInt(it.quantity, 10) || 1,
+          itemStatus: it.itemStatus || 'pending',
+        })),
+      };
+
+      const res = await api.put(`/billing/bills/${editingBill.id}`, payload);
+      if (res.data?.success && res.data?.bill) {
+        const normalized = normalizeSalesBill(res.data.bill);
+        setBills((prev) => prev.map((b) => (b.id === normalized.id ? { ...b, ...normalized } : b)));
+        setSelectedBill(normalized);
+        setShowEditModal(false);
+        setEditingBill(null);
+        setSuccessMsg(`Bill ${normalized.billNumber} updated successfully!`);
+        setTimeout(() => setSuccessMsg(''), 4000);
+      }
+    } catch (err) {
+      console.error('Error updating sales bill:', err);
+      setError(err.response?.data?.error || 'Failed to update sales bill');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -278,7 +518,7 @@ const EmployeeBill = () => {
       'Created By': bill.createdByName || bill.created_by || 'System'
     }));
 
-    const ws = XLSX.utils.json_to_sheet(exportData);
+    const ws = leftAlignWorksheet(XLSX.utils.json_to_sheet(exportData));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Sales Bills (Emp)');
     const dateStr = new Date().toISOString().split('T')[0];
@@ -329,8 +569,8 @@ const EmployeeBill = () => {
       head: [tableColumn],
       body: tableRows,
       theme: 'grid',
-      headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
-      styles: { fontSize: 8, cellPadding: 3 },
+      headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'left' },
+      styles: { fontSize: 8, cellPadding: 3, halign: 'left' },
       alternateRowStyles: { fillColor: [248, 250, 252] },
     });
 
@@ -1352,6 +1592,15 @@ const EmployeeBill = () => {
                           <Printer size={15} />
                         </button>
                         <button
+                          style={styles.actionBtn}
+                          onClick={() => openEditModal(bill)}
+                          title="Edit Bill"
+                          onMouseEnter={(e) => { e.currentTarget.style.color = '#fbbf24'; e.currentTarget.style.borderColor = '#fbbf24'; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.color = '#cbd5e1'; e.currentTarget.style.borderColor = '#334155'; }}
+                        >
+                          <Edit size={15} />
+                        </button>
+                        <button
                           style={{
                             ...styles.actionBtn,
                             marginRight: 0,
@@ -1664,11 +1913,15 @@ const EmployeeBill = () => {
             {/* Modal Footer */}
             <div style={styles.modalFooter}>
               <button
-                style={{ ...styles.btn, ...styles.btnPrimary }}
-                onClick={() => printBill(selectedBill)}
+                style={{
+                  ...styles.btn,
+                  background: '#f59e0b',
+                  color: '#0f172a',
+                }}
+                onClick={() => selectedBill && openEditModal(selectedBill)}
               >
-                <Printer size={15} />
-                Print Bill
+                <Edit size={15} />
+                Edit
               </button>
               <button
                 style={{
@@ -1689,6 +1942,307 @@ const EmployeeBill = () => {
                 onClick={() => setDialogOpen(false)}
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Sales Bill Modal */}
+      {showEditModal && editingBill && (
+        <div style={styles.modalOverlay} onClick={() => setShowEditModal(false)}>
+          <div style={{ ...styles.modalContent, maxWidth: '900px' }} onClick={(e) => e.stopPropagation()}>
+            <div style={styles.modalHeader}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Edit size={20} color="#fbbf24" />
+                <span style={{ fontSize: '18px', fontWeight: '800', color: '#f8fafc' }}>
+                  Edit Sales Bill: {editingBill.billNumber}
+                </span>
+              </div>
+              <button
+                style={{ ...styles.actionBtn, marginRight: 0 }}
+                onClick={() => setShowEditModal(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={styles.modalBody}>
+              {/* Customer & Vehicle Info */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px', marginBottom: '18px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Customer Name *</label>
+                  <input
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBill.customerName}
+                    onChange={(e) => handleEditFieldChange('customerName', e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Phone</label>
+                  <input
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBill.customerPhone}
+                    onChange={(e) => handleEditFieldChange('customerPhone', e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Email</label>
+                  <input
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBill.customerEmail}
+                    onChange={(e) => handleEditFieldChange('customerEmail', e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Customer Type</label>
+                  <select
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBill.customerType}
+                    onChange={(e) => handleEditFieldChange('customerType', e.target.value)}
+                  >
+                    <option value="regular">Regular</option>
+                    <option value="internal">Internal</option>
+                    <option value="external">External</option>
+                    <option value="wholesale">Wholesale</option>
+                    <option value="vip">VIP</option>
+                    <option value="corporate">Corporate</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Vehicle Number</label>
+                  <input
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBill.vehicleNumber}
+                    onChange={(e) => handleEditFieldChange('vehicleNumber', e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Vehicle Name</label>
+                  <input
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBill.vehicleName}
+                    onChange={(e) => handleEditFieldChange('vehicleName', e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Customer GST</label>
+                  <input
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBill.customerGST}
+                    onChange={(e) => handleEditFieldChange('customerGST', e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Address</label>
+                  <input
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBill.customerAddress}
+                    onChange={(e) => handleEditFieldChange('customerAddress', e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* Add Product Search */}
+              <div style={{ marginBottom: '12px', position: 'relative' }}>
+                <label style={{ display: 'block', fontSize: '11px', color: '#38bdf8', marginBottom: '4px', fontWeight: '700', textTransform: 'uppercase' }}>
+                  + Add Product to Bill
+                </label>
+                <input
+                  style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                  placeholder="Search product by name or model to add..."
+                  value={productSearch}
+                  onChange={(e) => handleSearchProductsForEdit(e.target.value)}
+                />
+                {productSearchResults.length > 0 && (
+                  <div style={{
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    top: '100%',
+                    zIndex: 50,
+                    background: '#0f172a',
+                    border: '1px solid #334155',
+                    borderRadius: '8px',
+                    maxHeight: '180px',
+                    overflowY: 'auto',
+                  }}>
+                    {productSearchResults.map((prod) => (
+                      <div
+                        key={prod.id}
+                        style={{
+                          padding: '8px 12px',
+                          cursor: 'pointer',
+                          borderBottom: '1px solid #1e293b',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: '12px',
+                          color: '#f8fafc',
+                        }}
+                        onClick={() => handleAddProductToEditBill(prod)}
+                      >
+                        <span>
+                          <strong>{prod.name}</strong> {prod.model ? `(${prod.model})` : ''} — Stock: {prod.quantity}
+                        </span>
+                        <span style={{ color: '#34d399', fontWeight: '700' }}>₹{prod.sellPrice ?? prod.sell_price}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Items List */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '18px' }}>
+                {editingBill.items.map((item) => {
+                  const rowTotal = (parseFloat(item.sellPrice) || 0) * (parseInt(item.quantity, 10) || 0);
+                  return (
+                    <div
+                      key={item.tempId}
+                      style={{
+                        background: '#0f172a',
+                        border: '1px solid #334155',
+                        borderRadius: '8px',
+                        padding: '10px 12px',
+                        display: 'grid',
+                        gridTemplateColumns: '2fr 1.2fr 100px 80px 100px 36px',
+                        gap: '8px',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <div style={{ color: '#f8fafc', fontSize: '13px', fontWeight: '600' }}>
+                        {item.productName}
+                      </div>
+                      <div style={{ color: '#94a3b8', fontSize: '12px' }}>
+                        {item.productModel || '-'}
+                      </div>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                        value={item.sellPrice}
+                        onChange={(e) => handleEditItemChange(item.tempId, 'sellPrice', e.target.value)}
+                      />
+                      <input
+                        type="number"
+                        min="1"
+                        style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                        value={item.quantity}
+                        onChange={(e) => handleEditItemChange(item.tempId, 'quantity', e.target.value)}
+                      />
+                      <div style={{ color: '#34d399', fontWeight: '700', fontSize: '13px', textAlign: 'right' }}>
+                        ₹{rowTotal.toFixed(2)}
+                      </div>
+                      <button
+                        type="button"
+                        style={{ ...styles.actionBtn, marginRight: 0, color: '#f87171', borderColor: '#ef4444' }}
+                        onClick={() => handleRemoveEditItem(item.tempId)}
+                        title="Remove item"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Discount, Tax, Payment */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', marginBottom: '16px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Discount Type</label>
+                  <select
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBill.discountType}
+                    onChange={(e) => handleEditFieldChange('discountType', e.target.value)}
+                  >
+                    <option value="amount">Fixed (₹)</option>
+                    <option value="percentage">Percentage (%)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Discount</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBill.discount}
+                    onChange={(e) => handleEditFieldChange('discount', e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Payment Method</label>
+                  <select
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBill.paymentMethod}
+                    onChange={(e) => handleEditFieldChange('paymentMethod', e.target.value)}
+                  >
+                    <option value="cash">Cash</option>
+                    <option value="card">Card</option>
+                    <option value="upi">UPI</option>
+                    <option value="cheque">Cheque</option>
+                    <option value="credit">Credit</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Tax Type</label>
+                  <select
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBill.taxType}
+                    onChange={(e) => handleEditFieldChange('taxType', e.target.value)}
+                  >
+                    <option value="percentage">Percentage (%)</option>
+                    <option value="amount">Fixed (₹)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Tax</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBill.tax}
+                    onChange={(e) => handleEditFieldChange('tax', e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Paid Amount (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBill.paidAmount}
+                    onChange={(e) => handleEditFieldChange('paidAmount', e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* Live Totals */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '18px', padding: '12px 16px', background: '#0f172a', borderRadius: '8px', border: '1px solid #334155', fontSize: '13px', flexWrap: 'wrap' }}>
+                <span style={{ color: '#94a3b8' }}>Subtotal: <strong style={{ color: '#f8fafc' }}>₹{editSalesTotals.subtotal.toFixed(2)}</strong></span>
+                <span style={{ color: '#94a3b8' }}>Discount: <strong style={{ color: '#f87171' }}>-₹{editSalesTotals.discountAmount.toFixed(2)}</strong></span>
+                <span style={{ color: '#94a3b8' }}>Tax: <strong style={{ color: '#f8fafc' }}>+₹{editSalesTotals.taxAmount.toFixed(2)}</strong></span>
+                <span style={{ color: '#94a3b8' }}>Total: <strong style={{ color: '#60a5fa', fontSize: '15px' }}>₹{editSalesTotals.total.toFixed(2)}</strong></span>
+                <span style={{ color: '#94a3b8' }}>Due: <strong style={{ color: editSalesTotals.due > 0 ? '#f87171' : '#34d399' }}>₹{editSalesTotals.due.toFixed(2)}</strong></span>
+              </div>
+            </div>
+
+            <div style={styles.modalFooter}>
+              <button
+                style={{ ...styles.btn, ...styles.btnSecondary }}
+                onClick={() => setShowEditModal(false)}
+                disabled={savingEdit}
+              >
+                Cancel
+              </button>
+              <button
+                style={{ ...styles.btn, ...styles.btnSuccess, opacity: savingEdit ? 0.6 : 1 }}
+                onClick={handleSaveEditBill}
+                disabled={savingEdit}
+              >
+                {savingEdit ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
           </div>

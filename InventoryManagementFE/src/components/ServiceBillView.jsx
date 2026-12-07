@@ -22,12 +22,16 @@ import {
   CreditCard,
   Building2,
   Layers,
-  Trash2
+  Trash2,
+  Paperclip,
+  Edit,
+  Plus
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import api, { BASE_URL } from '../utils/api';
+import { leftAlignWorksheet } from '../utils/exportUtils';
 
 const ServiceBillView = () => {
   const [bills, setBills] = useState([]);
@@ -54,6 +58,11 @@ const ServiceBillView = () => {
   const [lastUpdated, setLastUpdated] = useState(new Date());
   const [deletingBillId, setDeletingBillId] = useState(null);
   const [successMsg, setSuccessMsg] = useState('');
+
+  // Edit modal state
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingBillData, setEditingBillData] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const rowsPerPage = 10;
 
@@ -216,6 +225,203 @@ const ServiceBillView = () => {
     }
   };
 
+  // Open Edit Modal for a service bill
+  const openEditModal = async (billOrBundle) => {
+    setError(null);
+    try {
+      let billData = billOrBundle?.bill ? billOrBundle : null;
+      const targetId = billOrBundle?.bill?.id || billOrBundle?.id;
+      if (!billData && targetId) {
+        const res = await api.get(`/service-bills/${targetId}`);
+        billData = res.data;
+      }
+      if (!billData?.bill) return;
+
+      const b = billData.bill;
+      const mappedItems = (billData.items || []).map((it, idx) => ({
+        tempId: it.id || `edit-${Date.now()}-${idx}`,
+        serviceName: it.serviceName || '',
+        serviceDescription: it.serviceDescription || '',
+        entryType: it.entryType || 'service',
+        model: it.model || '',
+        type: it.type || '',
+        warranty: it.warranty || '',
+        buyPrice: parseFloat(it.buyPrice || 0),
+        price: parseFloat(it.price || 0),
+        quantity: parseInt(it.quantity || 1, 10),
+        gstRate: parseFloat(it.gstRate || 0),
+      }));
+
+      setEditingBillData({
+        id: b.id,
+        billNumber: b.billNumber,
+        customerName: b.customerName || '',
+        customerPhone: b.customerPhone || '',
+        customerEmail: b.customerEmail || '',
+        customerGST: b.customerGST || '',
+        customerAddress: b.customerAddress || '',
+        customerType: b.customerType || 'regular',
+        discount: parseFloat(b.discount || 0),
+        discountType: b.discountType || 'percentage',
+        paidAmount: parseFloat(b.paidAmount || 0),
+        paymentMethod: b.paymentMethod || 'cash',
+        attachment: b.attachment || '',
+        newAttachmentFile: null,
+        items: mappedItems.length > 0 ? mappedItems : [{
+          tempId: `edit-${Date.now()}`,
+          serviceName: '',
+          serviceDescription: '',
+          entryType: 'service',
+          model: '',
+          type: '',
+          warranty: '',
+          buyPrice: 0,
+          price: 0,
+          quantity: 1,
+          gstRate: 18,
+        }],
+      });
+      setOpenDialog(false);
+      setShowEditModal(true);
+    } catch (err) {
+      console.error('Error loading bill for edit:', err);
+      setError(err.response?.data?.error || 'Failed to load service bill for editing');
+    }
+  };
+
+  const handleEditFieldChange = (field, value) => {
+    setEditingBillData((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleEditItemChange = (tempId, field, value) => {
+    setEditingBillData((prev) => ({
+      ...prev,
+      items: prev.items.map((it) => (it.tempId === tempId ? { ...it, [field]: value } : it)),
+    }));
+  };
+
+  const handleAddEditItemRow = (entryType = 'service') => {
+    setEditingBillData((prev) => ({
+      ...prev,
+      items: [
+        ...prev.items,
+        {
+          tempId: `edit-${Date.now()}-${Math.random()}`,
+          serviceName: '',
+          serviceDescription: '',
+          entryType,
+          model: '',
+          type: '',
+          warranty: '',
+          buyPrice: 0,
+          price: 0,
+          quantity: 1,
+          gstRate: entryType === 'service' ? 18 : 0,
+        },
+      ],
+    }));
+  };
+
+  const handleRemoveEditItemRow = (tempId) => {
+    setEditingBillData((prev) => {
+      if (prev.items.length <= 1) return prev;
+      return { ...prev, items: prev.items.filter((it) => it.tempId !== tempId) };
+    });
+  };
+
+  const editTotals = useMemo(() => {
+    if (!editingBillData) return { subtotal: 0, tax: 0, discountAmount: 0, total: 0, due: 0 };
+    let subtotal = 0;
+    let tax = 0;
+    (editingBillData.items || []).forEach((it) => {
+      const price = parseFloat(it.price) || 0;
+      const qty = parseInt(it.quantity, 10) || 0;
+      const gstRate = parseFloat(it.gstRate) || 0;
+      subtotal += price * qty;
+      tax += (price * gstRate / 100) * qty;
+    });
+    const disc = parseFloat(editingBillData.discount) || 0;
+    const discountAmount = editingBillData.discountType === 'percentage'
+      ? (subtotal * disc) / 100
+      : Math.min(disc, subtotal);
+    const total = Math.max(0, subtotal + tax - discountAmount);
+    const paid = parseFloat(editingBillData.paidAmount) || 0;
+    return { subtotal, tax, discountAmount, total, due: Math.max(0, total - paid) };
+  }, [editingBillData]);
+
+  const handleSaveEditBill = async () => {
+    if (!editingBillData) return;
+    if (!editingBillData.customerName.trim()) {
+      setError('Customer name is required');
+      return;
+    }
+    const validItems = editingBillData.items.filter((it) => it.serviceName.trim());
+    if (validItems.length === 0) {
+      setError('At least one service or item with a name is required');
+      return;
+    }
+
+    setSavingEdit(true);
+    setError(null);
+    try {
+      let attachmentPath = editingBillData.attachment || null;
+      if (editingBillData.newAttachmentFile) {
+        const fd = new FormData();
+        fd.append('file', editingBillData.newAttachmentFile);
+        const upRes = await api.post('/service-bills/upload-attachment', fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        if (upRes.data?.attachmentPath) {
+          attachmentPath = upRes.data.attachmentPath;
+        }
+      }
+
+      const payload = {
+        customerName: editingBillData.customerName.trim(),
+        customerPhone: editingBillData.customerPhone.trim(),
+        customerEmail: editingBillData.customerEmail.trim(),
+        customerGST: editingBillData.customerGST.trim(),
+        customerAddress: editingBillData.customerAddress.trim(),
+        customerType: editingBillData.customerType || 'regular',
+        discount: parseFloat(editingBillData.discount) || 0,
+        discountType: editingBillData.discountType || 'percentage',
+        paidAmount: parseFloat(editingBillData.paidAmount) || 0,
+        paymentMethod: editingBillData.paymentMethod || 'cash',
+        attachment: attachmentPath,
+        items: validItems.map((it) => ({
+          serviceName: it.serviceName.trim(),
+          serviceDescription: it.serviceDescription || '',
+          entryType: it.entryType || 'service',
+          model: it.model || '',
+          type: it.type || '',
+          warranty: it.warranty || '',
+          buyPrice: parseFloat(it.buyPrice) || 0,
+          price: parseFloat(it.price) || 0,
+          quantity: parseInt(it.quantity, 10) || 1,
+          gstRate: parseFloat(it.gstRate) || 0,
+        })),
+      };
+
+      const res = await api.put(`/service-bills/${editingBillData.id}`, payload);
+      if (res.data?.success) {
+        const updatedBill = res.data.bill;
+        const updatedItems = res.data.items || [];
+        setBills((prev) => prev.map((b) => (b.id === updatedBill.id ? { ...b, ...updatedBill } : b)));
+        setExpandedItemsCache((prev) => ({ ...prev, [updatedBill.id]: updatedItems }));
+        setSelectedBill({ bill: updatedBill, items: updatedItems });
+        setShowEditModal(false);
+        setEditingBillData(null);
+        setSuccessMsg(`Service bill ${updatedBill.billNumber} updated successfully!`);
+        setTimeout(() => setSuccessMsg(''), 4000);
+      }
+    } catch (err) {
+      console.error('Error updating service bill:', err);
+      setError(err.response?.data?.error || 'Failed to update service bill');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   // Compute stats from current bills list
   const stats = useMemo(() => {
     const totalSales = bills.reduce((sum, b) => sum + (parseFloat(b.total) || 0), 0);
@@ -257,7 +463,7 @@ const ServiceBillView = () => {
       'Created Date': bill.createdAt ? new Date(bill.createdAt).toLocaleString() : 'N/A',
     }));
 
-    const ws = XLSX.utils.json_to_sheet(exportData);
+    const ws = leftAlignWorksheet(XLSX.utils.json_to_sheet(exportData));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Service Bills');
     const dateStr = new Date().toISOString().split('T')[0];
@@ -306,8 +512,8 @@ const ServiceBillView = () => {
       head: [tableColumn],
       body: tableRows,
       theme: 'grid',
-      headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
-      styles: { fontSize: 8, cellPadding: 3 },
+      headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'left' },
+      styles: { fontSize: 8, cellPadding: 3, halign: 'left' },
       alternateRowStyles: { fillColor: [248, 250, 252] },
     });
 
@@ -1104,6 +1310,7 @@ const ServiceBillView = () => {
                 <th style={{ ...styles.th, textAlign: 'right' }}>PAID</th>
                 <th style={{ ...styles.th, textAlign: 'right' }}>DUE</th>
                 <th style={styles.th}>STATUS</th>
+                <th style={styles.th}>ATTACHMENT</th>
                 <th style={styles.th}>DATE</th>
                 <th style={{ ...styles.th, textAlign: 'center' }}>ACTIONS</th>
               </tr>
@@ -1111,14 +1318,14 @@ const ServiceBillView = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={10} style={{ textAlign: 'center', padding: '60px 20px', color: '#94a3b8' }}>
+                  <td colSpan={11} style={{ textAlign: 'center', padding: '60px 20px', color: '#94a3b8' }}>
                     <RefreshCw size={28} style={{ animation: 'spin 1s linear infinite', margin: '0 auto 12px' }} />
                     <div>Loading service bills...</div>
                   </td>
                 </tr>
               ) : bills.length === 0 ? (
                 <tr>
-                  <td colSpan={10} style={{ textAlign: 'center', padding: '60px 20px', color: '#94a3b8' }}>
+                  <td colSpan={11} style={{ textAlign: 'center', padding: '60px 20px', color: '#94a3b8' }}>
                     <Receipt size={36} style={{ opacity: 0.4, margin: '0 auto 12px' }} />
                     <div style={{ fontSize: '15px', fontWeight: '600', color: '#e2e8f0', marginBottom: '4px' }}>
                       No service bills found
@@ -1153,6 +1360,22 @@ const ServiceBillView = () => {
                       >
                         {/* Expand Row Toggle */}
                         <td style={{ ...styles.td, textAlign: 'center', width: '40px' }}>
+                          <button
+                            style={styles.actionBtn}
+                            onClick={() => openEditModal(bill)}
+                            title="Edit Service Bill"
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.color = '#fbbf24';
+                              e.currentTarget.style.borderColor = '#fbbf24';
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.color = '#cbd5e1';
+                              e.currentTarget.style.borderColor = '#334155';
+                            }}
+                          >
+                            <Edit size={15} />
+                          </button>
+
                           <button
                             style={{
                               ...styles.actionBtn,
@@ -1217,6 +1440,31 @@ const ServiceBillView = () => {
                           {renderStatusBadge(bill.paymentStatus)}
                         </td>
 
+                        {/* Attachment */}
+                        <td style={styles.td}>
+                          {bill.attachment ? (
+                            <a
+                              href={bill.attachment.startsWith('http') ? bill.attachment : `${BASE_URL}${bill.attachment}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                color: '#38bdf8',
+                                fontSize: '12px',
+                                fontWeight: '600',
+                                textDecoration: 'underline',
+                              }}
+                              title="View Attachment"
+                            >
+                              <Paperclip size={13} /> View
+                            </a>
+                          ) : (
+                            <span style={{ color: '#64748b', fontSize: '12px' }}>-</span>
+                          )}
+                        </td>
+
                         {/* Date */}
                         <td style={styles.td}>
                           <div style={{ fontSize: '12px', color: '#e2e8f0' }}>
@@ -1266,6 +1514,22 @@ const ServiceBillView = () => {
                           </button>
 
                           <button
+                            style={styles.actionBtn}
+                            onClick={() => openEditModal(bill)}
+                            title="Edit Service Bill"
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.color = '#fbbf24';
+                              e.currentTarget.style.borderColor = '#fbbf24';
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.color = '#cbd5e1';
+                              e.currentTarget.style.borderColor = '#334155';
+                            }}
+                          >
+                            <Edit size={15} />
+                          </button>
+
+                          <button
                             style={{
                               ...styles.actionBtn,
                               marginRight: 0,
@@ -1298,7 +1562,7 @@ const ServiceBillView = () => {
                       {/* Expanded Sub-Row showing Service Items */}
                       {isExpanded && (
                         <tr>
-                          <td colSpan={10} style={{ padding: 0, backgroundColor: 'rgba(15, 23, 42, 0.4)' }}>
+                          <td colSpan={11} style={{ padding: 0, backgroundColor: 'rgba(15, 23, 42, 0.4)' }}>
                             <div style={styles.subTableWrap}>
                               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
                                 <div style={{ fontSize: '13px', fontWeight: '700', color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1332,9 +1596,18 @@ const ServiceBillView = () => {
                                       <tr key={item.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
                                         <td style={{ padding: '8px 12px', color: '#f8fafc', fontWeight: '600' }}>
                                           {item.serviceName}
+                                          {item.entryType === 'item' && (
+                                            <span style={{ marginLeft: '6px', fontSize: '10px', color: '#34d399', fontWeight: '700' }}>
+                                              [ITEM]
+                                            </span>
+                                          )}
                                         </td>
                                         <td style={{ padding: '8px 12px', color: '#94a3b8' }}>
-                                          {item.serviceDescription || '-'}
+                                          {item.serviceDescription || [
+                                            item.model ? `Model: ${item.model}` : '',
+                                            item.type ? `Type: ${item.type}` : '',
+                                            item.warranty ? `Warranty: ${item.warranty}` : ''
+                                          ].filter(Boolean).join(' | ') || '-'}
                                         </td>
                                         <td style={{ padding: '8px 12px', textAlign: 'right', color: '#cbd5e1' }}>
                                           ₹{parseFloat(item.price || 0).toFixed(2)}
@@ -1554,8 +1827,27 @@ const ServiceBillView = () => {
                         Customer Type: {(selectedBill.bill?.customerType || 'Regular').toUpperCase()}
                       </div>
                       {selectedBill.bill?.customerAddress && (
-                        <div style={{ fontSize: '12px', color: '#94a3b8' }}>
+                        <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>
                           Address: {selectedBill.bill.customerAddress}
+                        </div>
+                      )}
+                      {selectedBill.bill?.attachment && (
+                        <div style={{ fontSize: '12px', marginTop: '6px' }}>
+                          <a
+                            href={selectedBill.bill.attachment.startsWith('http') ? selectedBill.bill.attachment : `${BASE_URL}${selectedBill.bill.attachment}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              color: '#38bdf8',
+                              fontWeight: '600',
+                              textDecoration: 'underline',
+                            }}
+                          >
+                            <Paperclip size={13} /> View Attachment
+                          </a>
                         </div>
                       )}
                     </div>
@@ -1603,9 +1895,18 @@ const ServiceBillView = () => {
                             <tr key={item.id || idx} style={{ borderBottom: '1px solid #1e293b' }}>
                               <td style={{ padding: '9px 14px', color: '#f8fafc', fontWeight: '600' }}>
                                 {item.serviceName}
+                                {item.entryType === 'item' && (
+                                  <span style={{ marginLeft: '6px', fontSize: '10px', color: '#34d399', fontWeight: '700' }}>
+                                    [ITEM]
+                                  </span>
+                                )}
                               </td>
                               <td style={{ padding: '9px 14px', color: '#94a3b8' }}>
-                                {item.serviceDescription || '-'}
+                                {item.serviceDescription || [
+                                  item.model ? `Model: ${item.model}` : '',
+                                  item.type ? `Type: ${item.type}` : '',
+                                  item.warranty ? `Warranty: ${item.warranty}` : ''
+                                ].filter(Boolean).join(' | ') || '-'}
                               </td>
                               <td style={{ padding: '9px 14px', textAlign: 'right', color: '#cbd5e1' }}>
                                 ₹{parseFloat(item.price || 0).toFixed(2)}
@@ -1708,22 +2009,15 @@ const ServiceBillView = () => {
             {/* Modal Footer */}
             <div style={styles.modalFooter}>
               <button
-                style={{ ...styles.btn, ...styles.btnPrimary }}
-                onClick={() => printServiceBill(selectedBill)}
-              >
-                <Printer size={15} />
-                Print Bill
-              </button>
-              <button
-                style={{ ...styles.btn, ...styles.btnSecondary }}
-                onClick={() => {
-                  if (selectedBill?.bill?.id) {
-                    window.open(`${BASE_URL}/api/service-bills/${selectedBill.bill.id}/pdf`, '_blank');
-                  }
+                style={{
+                  ...styles.btn,
+                  background: '#f59e0b',
+                  color: '#0f172a',
                 }}
+                onClick={() => selectedBill && openEditModal(selectedBill)}
               >
-                <FileText size={15} />
-                Backend PDF
+                <Edit size={15} />
+                Edit
               </button>
               <button
                 style={{
@@ -1744,6 +2038,306 @@ const ServiceBillView = () => {
                 onClick={() => setOpenDialog(false)}
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Service Bill Modal */}
+      {showEditModal && editingBillData && (
+        <div style={styles.modalOverlay} onClick={() => setShowEditModal(false)}>
+          <div style={{ ...styles.modalContent, maxWidth: '920px' }} onClick={(e) => e.stopPropagation()}>
+            <div style={styles.modalHeader}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Edit size={20} color="#fbbf24" />
+                <span style={{ fontSize: '18px', fontWeight: '800', color: '#f8fafc' }}>
+                  Edit Service Bill: {editingBillData.billNumber}
+                </span>
+              </div>
+              <button style={styles.actionBtn} onClick={() => setShowEditModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={styles.modalBody}>
+              {/* Customer Info */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px', marginBottom: '18px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Customer Name *</label>
+                  <input
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBillData.customerName}
+                    onChange={(e) => handleEditFieldChange('customerName', e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Phone</label>
+                  <input
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBillData.customerPhone}
+                    onChange={(e) => handleEditFieldChange('customerPhone', e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Email</label>
+                  <input
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBillData.customerEmail}
+                    onChange={(e) => handleEditFieldChange('customerEmail', e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Customer GST</label>
+                  <input
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBillData.customerGST}
+                    onChange={(e) => handleEditFieldChange('customerGST', e.target.value)}
+                  />
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Address</label>
+                  <input
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBillData.customerAddress}
+                    onChange={(e) => handleEditFieldChange('customerAddress', e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* Items Table */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+                <span style={{ fontSize: '13px', fontWeight: '700', color: '#38bdf8', textTransform: 'uppercase' }}>
+                  Services &amp; Items
+                </span>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    style={{ ...styles.btn, ...styles.btnPrimary, padding: '6px 12px', fontSize: '12px' }}
+                    onClick={() => handleAddEditItemRow('service')}
+                  >
+                    <Plus size={14} /> Add Service
+                  </button>
+                  <button
+                    type="button"
+                    style={{ ...styles.btn, ...styles.btnSuccess, padding: '6px 12px', fontSize: '12px' }}
+                    onClick={() => handleAddEditItemRow('item')}
+                  >
+                    <Plus size={14} /> Add Item
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '18px' }}>
+                {editingBillData.items.map((item) => {
+                  const rowGst = ((parseFloat(item.price) || 0) * (parseFloat(item.gstRate) || 0) / 100) * (parseInt(item.quantity, 10) || 0);
+                  const rowTotal = ((parseFloat(item.price) || 0) * (parseInt(item.quantity, 10) || 0)) + rowGst;
+                  return (
+                    <div
+                      key={item.tempId}
+                      style={{
+                        background: '#0f172a',
+                        border: '1px solid #334155',
+                        borderRadius: '8px',
+                        padding: '10px 12px',
+                      }}
+                    >
+                      <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 90px 70px 80px 90px 36px', gap: '8px', alignItems: 'center' }}>
+                        <input
+                          style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                          placeholder="Name *"
+                          value={item.serviceName}
+                          onChange={(e) => handleEditItemChange(item.tempId, 'serviceName', e.target.value)}
+                        />
+                        <input
+                          style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                          placeholder="Description"
+                          value={item.serviceDescription}
+                          onChange={(e) => handleEditItemChange(item.tempId, 'serviceDescription', e.target.value)}
+                        />
+                        <input
+                          type="number"
+                          style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                          placeholder="Price"
+                          min="0"
+                          step="0.01"
+                          value={item.price}
+                          onChange={(e) => handleEditItemChange(item.tempId, 'price', e.target.value)}
+                        />
+                        <input
+                          type="number"
+                          style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                          placeholder="Qty"
+                          min="1"
+                          value={item.quantity}
+                          onChange={(e) => handleEditItemChange(item.tempId, 'quantity', e.target.value)}
+                        />
+                        <input
+                          type="number"
+                          style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                          placeholder="GST %"
+                          min="0"
+                          step="0.01"
+                          value={item.gstRate}
+                          onChange={(e) => handleEditItemChange(item.tempId, 'gstRate', e.target.value)}
+                        />
+                        <div style={{ color: '#34d399', fontWeight: '700', fontSize: '13px', textAlign: 'right' }}>
+                          ₹{rowTotal.toFixed(2)}
+                        </div>
+                        <button
+                          type="button"
+                          style={{ ...styles.actionBtn, marginRight: 0, color: '#f87171', borderColor: '#ef4444' }}
+                          onClick={() => handleRemoveEditItemRow(item.tempId)}
+                          title="Remove row"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+
+                      {item.entryType === 'item' && (
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', marginTop: '8px' }}>
+                          <input
+                            style={{ ...styles.input, width: '100%', boxSizing: 'border-box', fontSize: '12px' }}
+                            placeholder="Model"
+                            value={item.model}
+                            onChange={(e) => handleEditItemChange(item.tempId, 'model', e.target.value)}
+                          />
+                          <input
+                            style={{ ...styles.input, width: '100%', boxSizing: 'border-box', fontSize: '12px' }}
+                            placeholder="Type"
+                            value={item.type}
+                            onChange={(e) => handleEditItemChange(item.tempId, 'type', e.target.value)}
+                          />
+                          <input
+                            style={{ ...styles.input, width: '100%', boxSizing: 'border-box', fontSize: '12px' }}
+                            placeholder="Warranty"
+                            value={item.warranty}
+                            onChange={(e) => handleEditItemChange(item.tempId, 'warranty', e.target.value)}
+                          />
+                          <input
+                            type="number"
+                            style={{ ...styles.input, width: '100%', boxSizing: 'border-box', fontSize: '12px' }}
+                            placeholder="Buy Price"
+                            min="0"
+                            step="0.01"
+                            value={item.buyPrice}
+                            onChange={(e) => handleEditItemChange(item.tempId, 'buyPrice', e.target.value)}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Payment, Discount & Attachment */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '16px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Discount Type</label>
+                  <select
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBillData.discountType}
+                    onChange={(e) => handleEditFieldChange('discountType', e.target.value)}
+                  >
+                    <option value="percentage">Percentage (%)</option>
+                    <option value="amount">Fixed (₹)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Discount</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBillData.discount}
+                    onChange={(e) => handleEditFieldChange('discount', e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Payment Method</label>
+                  <select
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBillData.paymentMethod}
+                    onChange={(e) => handleEditFieldChange('paymentMethod', e.target.value)}
+                  >
+                    <option value="cash">Cash</option>
+                    <option value="card">Card</option>
+                    <option value="upi">UPI</option>
+                    <option value="cheque">Cheque</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px', fontWeight: '700' }}>Paid Amount (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    style={{ ...styles.input, width: '100%', boxSizing: 'border-box' }}
+                    value={editingBillData.paidAmount}
+                    onChange={(e) => handleEditFieldChange('paidAmount', e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* Attachment update */}
+              <div style={{ marginBottom: '16px', padding: '10px 12px', background: '#0f172a', borderRadius: '8px', border: '1px solid #334155' }}>
+                <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '6px', fontWeight: '700' }}>
+                  Attachment
+                </label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <input
+                    type="file"
+                    accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt"
+                    onChange={(e) => handleEditFieldChange('newAttachmentFile', e.target.files?.[0] || null)}
+                    style={{ color: '#cbd5e1', fontSize: '12px' }}
+                  />
+                  {editingBillData.attachment && !editingBillData.newAttachmentFile && (
+                    <>
+                      <a
+                        href={editingBillData.attachment.startsWith('http') ? editingBillData.attachment : `${BASE_URL}${editingBillData.attachment}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: '#38bdf8', fontSize: '12px', textDecoration: 'underline' }}
+                      >
+                        Current Attachment
+                      </a>
+                      <button
+                        type="button"
+                        style={{ ...styles.btn, background: '#ef4444', color: '#fff', padding: '4px 10px', fontSize: '11px' }}
+                        onClick={() => handleEditFieldChange('attachment', '')}
+                      >
+                        Remove Attachment
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Live Totals */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '18px', padding: '12px 16px', background: '#0f172a', borderRadius: '8px', border: '1px solid #334155', fontSize: '13px', flexWrap: 'wrap' }}>
+                <span style={{ color: '#94a3b8' }}>Subtotal: <strong style={{ color: '#f8fafc' }}>₹{editTotals.subtotal.toFixed(2)}</strong></span>
+                <span style={{ color: '#94a3b8' }}>GST: <strong style={{ color: '#f8fafc' }}>₹{editTotals.tax.toFixed(2)}</strong></span>
+                <span style={{ color: '#94a3b8' }}>Discount: <strong style={{ color: '#f87171' }}>-₹{editTotals.discountAmount.toFixed(2)}</strong></span>
+                <span style={{ color: '#94a3b8' }}>Total: <strong style={{ color: '#38bdf8', fontSize: '15px' }}>₹{editTotals.total.toFixed(2)}</strong></span>
+                <span style={{ color: '#94a3b8' }}>Due: <strong style={{ color: editTotals.due > 0 ? '#f87171' : '#34d399' }}>₹{editTotals.due.toFixed(2)}</strong></span>
+              </div>
+            </div>
+
+            <div style={styles.modalFooter}>
+              <button
+                style={{ ...styles.btn, ...styles.btnSecondary }}
+                onClick={() => setShowEditModal(false)}
+                disabled={savingEdit}
+              >
+                Cancel
+              </button>
+              <button
+                style={{ ...styles.btn, ...styles.btnSuccess, opacity: savingEdit ? 0.6 : 1 }}
+                onClick={handleSaveEditBill}
+                disabled={savingEdit}
+              >
+                {savingEdit ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
           </div>

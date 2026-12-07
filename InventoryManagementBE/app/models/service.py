@@ -49,6 +49,11 @@ class ServiceBillItem(db.Model):
     # Snapshot of service details at time of billing
     service_name = db.Column(db.String(100), nullable=False)
     service_description = db.Column(db.Text)
+    entry_type = db.Column(db.String(20), default='service')  # 'service' or 'item'
+    product_model = db.Column(db.String(100), nullable=True)
+    product_type = db.Column(db.String(100), nullable=True)
+    warranty = db.Column(db.String(100), nullable=True)
+    buy_price = db.Column(db.Float, default=0)
     price = db.Column(db.Float, nullable=False)
     quantity = db.Column(db.Integer, nullable=False, default=1)
     gst_rate = db.Column(db.Float, default=0)
@@ -72,6 +77,11 @@ class ServiceBillItem(db.Model):
             'billId': self.bill_id,
             'serviceName': self.service_name,
             'serviceDescription': self.service_description,
+            'entryType': self.entry_type or 'service',
+            'model': self.product_model or '',
+            'type': self.product_type or '',
+            'warranty': self.warranty or '',
+            'buyPrice': self.buy_price or 0,
             'price': self.price,
             'quantity': self.quantity,
             'gstRate': self.gst_rate,

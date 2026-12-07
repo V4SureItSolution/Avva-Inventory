@@ -5,6 +5,7 @@ import { saveAs } from 'file-saver';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { parseDateTime } from '../utils/dateUtils';
+import { leftAlignWorksheet } from '../utils/exportUtils';
 import { 
   Search, 
   Eye, 
@@ -330,8 +331,8 @@ const Warranty = () => {
         head: [tableColumn],
         body: tableRows,
         startY: 95,
-        styles: { fontSize: 8, cellPadding: 3 },
-        headStyles: { fillColor: [99, 102, 241], textColor: [255, 255, 255] },
+        styles: { fontSize: 8, cellPadding: 3, halign: 'left' },
+        headStyles: { fillColor: [99, 102, 241], textColor: [255, 255, 255], halign: 'left' },
         alternateRowStyles: { fillColor: [240, 240, 240] },
       });
 
@@ -375,16 +376,9 @@ const Warranty = () => {
         };
       });
 
-      const worksheet = XLSX.utils.json_to_sheet(exportData);
+      const worksheet = leftAlignWorksheet(XLSX.utils.json_to_sheet(exportData));
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, "Warranty Details");
-
-      const wscols = [
-        { wch: 6 }, { wch: 25 }, { wch: 15 }, { wch: 8 }, { wch: 12 },
-        { wch: 12 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 12 },
-        { wch: 15 }, { wch: 18 }, { wch: 20 }, { wch: 15 }, { wch: 15 }
-      ];
-      worksheet['!cols'] = wscols;
 
       const excelBuffer = XLSX.write(workbook, {
         bookType: "xlsx",

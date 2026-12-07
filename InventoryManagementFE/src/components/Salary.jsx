@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import api from "../utils/api";
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
+import { leftAlignWorksheet } from "../utils/exportUtils";
 import {
   FaMoneyBillWave,
   FaFileExcel,
@@ -262,7 +263,7 @@ export default function Salary() {
     }));
 
     const filename = `Salary_Report_${selectedYear}_${selectedMonth}.xlsx`;
-    const worksheet = XLSX.utils.json_to_sheet(exportData);
+    const worksheet = leftAlignWorksheet(XLSX.utils.json_to_sheet(exportData));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Salary Report");
     XLSX.writeFile(workbook, filename);

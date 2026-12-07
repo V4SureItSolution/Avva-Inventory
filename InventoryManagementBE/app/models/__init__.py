@@ -11,12 +11,14 @@ from app.models.supplier import Supplier, Item
 from app.models.usertype import UserType
 from app.models.enquiry import Enquiry
 from app.models.salary import SalaryStructure, Payroll
+from app.models.customer import Customer
 
 __all__ = [
     'Attendance',
     'Bill',
     'BillItem',
     'Payment',
+    'Customer',
     'DiscountRange',  
     'DiscountLog',    
     'Employee',

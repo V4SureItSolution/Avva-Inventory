@@ -8,6 +8,7 @@ import {
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
 import { formatDate } from "../utils/dateUtils";
+import { leftAlignWorksheet } from "../utils/exportUtils";
 
 const API_URL = "http://localhost:5000/api/products";
 const SUPPLIER_API_URL = "http://localhost:5000/api";
@@ -626,22 +627,9 @@ export default function ItemsPage() {
         'Amount': (item.sellPrice * item.quantity).toFixed(2) || '0.00'
       }));
 
-      const worksheet = XLSX.utils.json_to_sheet(exportData);
+      const worksheet = leftAlignWorksheet(XLSX.utils.json_to_sheet(exportData));
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, "Products");
-
-      const wscols = [
-        { wch: 8 },  // ID
-        { wch: 20 }, // Name
-        { wch: 15 }, // Model
-        { wch: 15 }, // Type
-        { wch: 12 }, // Warranty (was Watts)
-        { wch: 12 }, // Buy Price
-        { wch: 12 }, // Sell Price
-        { wch: 10 }, // Quantity
-        { wch: 12 }, // Amount
-      ];
-      worksheet['!cols'] = wscols;
 
       const excelBuffer = XLSX.write(workbook, {
         bookType: "xlsx",

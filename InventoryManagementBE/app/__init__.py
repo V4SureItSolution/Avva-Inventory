@@ -65,6 +65,30 @@ def create_app():
                         if col_name not in columns:
                             conn.execute(text(f"ALTER TABLE attendance ADD COLUMN {col_name} {col_type}"))
                             print(f"[+] Added column {col_name} to attendance table")
+            if 'bills' in inspector.get_table_names():
+                bill_columns = [c['name'] for c in inspector.get_columns('bills')]
+                if 'attachment' not in bill_columns:
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE bills ADD COLUMN attachment VARCHAR(500)"))
+                        print("[+] Added column attachment to bills table")
+            if 'service_bill_items' in inspector.get_table_names():
+                sb_columns = [c['name'] for c in inspector.get_columns('service_bill_items')]
+                sb_new_cols = [
+                    ('entry_type', "VARCHAR(20) DEFAULT 'service'"),
+                    ('product_model', 'VARCHAR(100)'),
+                    ('product_type', 'VARCHAR(100)'),
+                    ('warranty', 'VARCHAR(100)'),
+                    ('buy_price', 'FLOAT DEFAULT 0'),
+                ]
+                with db.engine.begin() as conn:
+                    for col_name, col_type in sb_new_cols:
+                        if col_name not in sb_columns:
+                            conn.execute(text(f"ALTER TABLE service_bill_items ADD COLUMN {col_name} {col_type}"))
+                            print(f"[+] Added column {col_name} to service_bill_items table")
+            if 'customers' not in inspector.get_table_names():
+                from app.models.customer import Customer
+                Customer.__table__.create(db.engine, checkfirst=True)
+                print("[+] Created customers table")
         except Exception as e:
             print(f"Migration check info: {e}")
 

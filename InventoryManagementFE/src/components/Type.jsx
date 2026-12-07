@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
+import { leftAlignWorksheet } from "../utils/exportUtils";
 
 const API_URL = "http://localhost:5000/api/products";
 const ITEMS_PER_PAGE = 9;
@@ -281,16 +282,9 @@ export default function ItemsByTypePage() {
         'Amount': item.amount || '0.00'
       }));
 
-      const worksheet = XLSX.utils.json_to_sheet(exportData);
+      const worksheet = leftAlignWorksheet(XLSX.utils.json_to_sheet(exportData));
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, "Products");
-
-      // Auto-size columns
-      const wscols = [
-        { wch: 20 }, { wch: 15 }, { wch: 15 }, { wch: 10 },
-        { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 12 }
-      ];
-      worksheet['!cols'] = wscols;
 
       const excelBuffer = XLSX.write(workbook, {
         bookType: "xlsx",
@@ -504,6 +498,7 @@ export default function ItemsByTypePage() {
     },
     searchInput: {
       width: "100%",
+      boxSizing: "border-box",
       padding: "10px 10px 10px 40px",
       backgroundColor: "#1f2937",
       border: "1px solid #374151",
@@ -1177,8 +1172,8 @@ export default function ItemsByTypePage() {
         </div>
         <span style={{ color: "#9ca3af", fontSize: "13px" }}>
           {viewMode === "products" 
-            ? `${filteredItems.length} product(s)`
-            : `${types.length} type(s)`
+            ? `${filteredItems.length} ${filteredItems.length === 1 ? 'product' : 'products'}`
+            : `${types.length} ${types.length === 1 ? 'type' : 'types'}`
           }
         </span>
       </div>

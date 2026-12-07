@@ -5,6 +5,7 @@ import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { leftAlignWorksheet } from '../utils/exportUtils';
 import { 
   Search, 
   Eye, 
@@ -191,16 +192,9 @@ const BillItemsPage = () => {
         'Total (₹)': item.total || 0
       }));
 
-      const worksheet = XLSX.utils.json_to_sheet(exportData);
+      const worksheet = leftAlignWorksheet(XLSX.utils.json_to_sheet(exportData));
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, "Bill Items");
-
-      const wscols = [
-        { wch: 10 }, { wch: 12 }, { wch: 25 }, 
-        { wch: 15 }, { wch: 15 }, { wch: 12 }, 
-        { wch: 10 }, { wch: 12 }
-      ];
-      worksheet['!cols'] = wscols;
 
       const excelBuffer = XLSX.write(workbook, {
         bookType: "xlsx",
@@ -263,8 +257,8 @@ const BillItemsPage = () => {
         head: [tableColumn],
         body: tableRows,
         startY: 50,
-        styles: { fontSize: 8, cellPadding: 2 },
-        headStyles: { fillColor: [99, 102, 241], textColor: [255, 255, 255] },
+        styles: { fontSize: 8, cellPadding: 2, halign: 'left' },
+        headStyles: { fillColor: [99, 102, 241], textColor: [255, 255, 255], halign: 'left' },
         alternateRowStyles: { fillColor: [240, 240, 240] },
       });
 
@@ -424,6 +418,7 @@ const BillItemsPage = () => {
     },
     searchInput: {
       width: "100%",
+      boxSizing: "border-box",
       padding: "10px 10px 10px 40px",
       backgroundColor: "#111827",
       border: "1px solid #374151",

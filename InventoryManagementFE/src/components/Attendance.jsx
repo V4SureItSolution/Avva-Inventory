@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import * as XLSX from "xlsx";
+import { leftAlignWorksheet } from "../utils/exportUtils";
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
 import { 
   FaBarcode, 
@@ -463,7 +464,7 @@ export default function Attendance() {
     }));
 
     const filename = `Attendance_Report_${selectedYear}_${selectedMonth}.xlsx`;
-    const worksheet = XLSX.utils.json_to_sheet(exportData);
+    const worksheet = leftAlignWorksheet(XLSX.utils.json_to_sheet(exportData));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Attendance Report");
     XLSX.writeFile(workbook, filename);

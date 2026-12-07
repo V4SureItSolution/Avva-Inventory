@@ -7,6 +7,7 @@ import {
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
 import { useNavigate } from "react-router-dom";
+import { leftAlignWorksheet } from "../utils/exportUtils";
 
 const API_URL = "http://localhost:5000/api/products";
 
@@ -248,24 +249,9 @@ export default function LowStockPage() {
         'Sell Price (₹)': item.sellPrice || 0,
       }));
 
-      const worksheet = XLSX.utils.json_to_sheet(exportData);
+      const worksheet = leftAlignWorksheet(XLSX.utils.json_to_sheet(exportData));
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, "Low Stock Items");
-
-      // Auto-size columns
-      const wscols = [
-        { wch: 8 },  // ID
-        { wch: 20 }, // Name
-        { wch: 15 }, // Model
-        { wch: 15 }, // Type
-        { wch: 10 }, // Watts
-        { wch: 12 }, // Current Stock
-        { wch: 12 }, // Status
-        { wch: 18 }, // Required to reach 5
-        { wch: 12 }, // Buy Price
-        { wch: 12 }, // Sell Price
-      ];
-      worksheet['!cols'] = wscols;
 
       const excelBuffer = XLSX.write(workbook, {
         bookType: "xlsx",

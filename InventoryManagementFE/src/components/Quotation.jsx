@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { leftAlignWorksheet } from '../utils/exportUtils';
 
 const QuotationPage = () => {
 
@@ -252,15 +253,9 @@ const QuotationPage = () => {
         'Items Count': q.items?.length || 0
       }));
 
-      const worksheet = XLSX.utils.json_to_sheet(exportData);
+      const worksheet = leftAlignWorksheet(XLSX.utils.json_to_sheet(exportData));
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, "Quotations");
-
-      const wscols = [
-        { wch: 15 }, { wch: 12 }, { wch: 25 }, { wch: 15 },
-        { wch: 25 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 10 }
-      ];
-      worksheet['!cols'] = wscols;
 
       const excelBuffer = XLSX.write(workbook, {
         bookType: "xlsx",
@@ -410,23 +405,25 @@ const QuotationPage = () => {
           cellPadding: 4,
           font: 'helvetica',
           textColor: [30, 41, 59],
+          halign: 'left',
           overflow: 'ellipsize' // Default all cells to single-line
         },
         headStyles: {
           fillColor: [37, 99, 235],
           textColor: [255, 255, 255],
-          fontStyle: 'bold'
+          fontStyle: 'bold',
+          halign: 'left'
         },
         alternateRowStyles: {
           fillColor: [248, 250, 252]
         },
         columnStyles: {
-          0: { halign: 'center', cellWidth: 32, overflow: 'linebreak' }, // Quotation #
-          1: { halign: 'center', cellWidth: 24, overflow: 'ellipsize' },
-          2: { halign: 'left',   cellWidth: 50, overflow: 'ellipsize' },
-          3: { halign: 'center', cellWidth: 28, overflow: 'ellipsize' },
-          4: { halign: 'center', cellWidth: 24, overflow: 'ellipsize' },
-          5: { halign: 'right',  cellWidth: 24, overflow: 'ellipsize' }
+          0: { halign: 'left', cellWidth: 32, overflow: 'linebreak' }, // Quotation #
+          1: { halign: 'left', cellWidth: 24, overflow: 'ellipsize' },
+          2: { halign: 'left', cellWidth: 50, overflow: 'ellipsize' },
+          3: { halign: 'left', cellWidth: 28, overflow: 'ellipsize' },
+          4: { halign: 'left', cellWidth: 24, overflow: 'ellipsize' },
+          5: { halign: 'left', cellWidth: 24, overflow: 'ellipsize' }
         },
         didDrawPage: (data) => {
           const pageCount = doc.internal.getNumberOfPages();

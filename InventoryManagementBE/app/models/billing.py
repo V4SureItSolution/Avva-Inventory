@@ -60,6 +60,7 @@ class Bill(db.Model):
     cash_received = db.Column(db.Float, default=0)
     
     # Metadata
+    attachment = db.Column(db.String(500), nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     created_by = db.Column(db.Integer, nullable=True)  # User ID who created the bill
@@ -148,6 +149,7 @@ class Bill(db.Model):
                 'cashReceived': round(self.cash_received, 2) if self.cash_received else 0
             },
             'items': [item.to_dict() for item in self.items],
+            'attachment': self.attachment,
             'createdAt': (self.created_at.isoformat() + 'Z') if self.created_at else None,
             'updatedAt': (self.updated_at.isoformat() + 'Z') if self.updated_at else None,
             'createdBy': self.created_by,

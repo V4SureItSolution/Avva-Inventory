@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { leftAlignWorksheet } from '../utils/exportUtils';
 import { 
   UserPlus, 
   Edit, 
@@ -17,7 +18,6 @@ import {
   Mail, 
   MapPin, 
   Building2, 
-  Car, 
   Receipt,
   X,
   CheckCircle,
@@ -25,7 +25,7 @@ import {
   Users
 } from 'lucide-react';
 
-import { BASE_URL, API_BASE_URL } from '../utils/api';
+import api from '../utils/api';
 
 const CustomerDetailsPage = () => {
   const navigate = useNavigate();
@@ -59,8 +59,6 @@ const CustomerDetailsPage = () => {
     customerGST: '',
     customerAddress: '',
     customerType: 'regular',
-    vehicleName: '',
-    vehicleNumber: '',
   });
 
   const showMessage = (type, text) => {
@@ -68,7 +66,7 @@ const CustomerDetailsPage = () => {
     setTimeout(() => setMessage({ type: '', text: '' }), 3000);
   };
 
-  // Fetch all bills and extract unique customers
+  // Fetch persisted customers with aggregated bill stats
   useEffect(() => {
     fetchAllCustomers();
   }, []);
@@ -78,50 +76,13 @@ const CustomerDetailsPage = () => {
       setLoading(true);
       setError(null);
       
-      const response = await fetch(`${API_BASE_URL}/billing/bills?page=1&per_page=500`);
-      if (!response.ok) throw new Error('Failed to fetch bills');
-      
-      const data = await response.json();
-      const allBills = data.bills || [];
-      
-      // Extract unique customers by phone number
-      const customerMap = new Map();
-      
-      allBills.forEach(bill => {
-        const customerKey = bill.customer?.phone || bill.customerPhone || bill.customer?.name || bill.customerName;
-        if (!customerKey) return;
-        
-        if (!customerMap.has(customerKey)) {
-          customerMap.set(customerKey, {
-            id: bill.id,
-            customerName: bill.customer?.name || bill.customerName || 'Unknown Customer',
-            customerPhone: bill.customer?.phone || bill.customerPhone || '',
-            customerEmail: bill.customer?.email || bill.customerEmail || '',
-            customerGST: bill.customer?.gst || bill.customerGST || '',
-            customerAddress: bill.customer?.address || bill.customerAddress || '',
-            customerType: bill.customer?.type || bill.customerType || 'regular',
-            vehicleName: bill.vehicle?.name || bill.vehicleName || '',
-            vehicleNumber: bill.vehicle?.number || bill.vehicleNumber || '',
-            totalSpent: bill.summary?.total || bill.total || 0,
-            billCount: 1,
-            lastBillDate: bill.createdAt || new Date().toISOString()
-          });
-        } else {
-          const existing = customerMap.get(customerKey);
-          existing.totalSpent += (bill.summary?.total || bill.total || 0);
-          existing.billCount += 1;
-          if (bill.createdAt && new Date(bill.createdAt) > new Date(existing.lastBillDate)) {
-            existing.lastBillDate = bill.createdAt;
-          }
-        }
-      });
-      
-      const customersList = Array.from(customerMap.values());
+      const response = await api.get('/customers');
+      const customersList = response.data?.customers || [];
       setCustomers(customersList);
       setFilteredCustomers(customersList);
       
     } catch (err) {
-      setError(err.message);
+      setError(err.response?.data?.error || err.message || 'Failed to fetch customers');
       console.error('Error fetching customers:', err);
     } finally {
       setLoading(false);
@@ -139,7 +100,6 @@ const CustomerDetailsPage = () => {
         (customer.customerName && customer.customerName.toLowerCase().includes(term)) ||
         (customer.customerPhone && customer.customerPhone.includes(term)) ||
         (customer.customerEmail && customer.customerEmail.toLowerCase().includes(term)) ||
-        (customer.vehicleNumber && customer.vehicleNumber.toLowerCase().includes(term)) ||
         (customer.customerGST && customer.customerGST.toLowerCase().includes(term))
       );
     }
@@ -181,11 +141,8 @@ const CustomerDetailsPage = () => {
     setLoadingBills(true);
     
     try {
-      const response = await fetch(`${API_BASE_URL}/billing/bills?page=1&per_page=500`);
-      if (!response.ok) throw new Error('Failed to fetch bills');
-      
-      const data = await response.json();
-      const fetchedBills = data.bills || [];
+      const response = await api.get('/billing/bills?page=1&per_page=500');
+      const fetchedBills = response.data?.bills || [];
       
       const customerBillsData = fetchedBills.filter(bill => {
         const billPhone = bill.customer?.phone || bill.customerPhone;
@@ -220,8 +177,6 @@ const CustomerDetailsPage = () => {
       customerGST: '',
       customerAddress: '',
       customerType: 'regular',
-      vehicleName: '',
-      vehicleNumber: '',
     });
     setShowCustomerModal(true);
   };
@@ -237,47 +192,64 @@ const CustomerDetailsPage = () => {
       customerGST: customer.customerGST || '',
       customerAddress: customer.customerAddress || '',
       customerType: customer.customerType || 'regular',
-      vehicleName: customer.vehicleName || '',
-      vehicleNumber: customer.vehicleNumber || '',
     });
     setShowCustomerModal(true);
   };
 
-  const handleSaveCustomer = (e) => {
+  const handleSaveCustomer = async (e) => {
     e.preventDefault();
     if (!customerFormData.customerName.trim()) {
       setError('Customer name is required!');
       return;
     }
 
-    if (isEditing) {
-      const updatedList = customers.map(c => 
-        (c.id === customerFormData.id || (c.customerPhone && c.customerPhone === customerFormData.customerPhone))
-          ? { ...c, ...customerFormData }
-          : c
-      );
-      setCustomers(updatedList);
-      showMessage('success', `✅ Updated customer ${customerFormData.customerName}`);
-    } else {
-      const newCustomer = {
-        ...customerFormData,
-        id: Date.now(),
-        totalSpent: 0,
-        billCount: 0,
-        lastBillDate: new Date().toISOString()
-      };
-      setCustomers([newCustomer, ...customers]);
-      showMessage('success', `✅ Added customer ${customerFormData.customerName}`);
-    }
+    const payload = {
+      customerName: customerFormData.customerName.trim(),
+      customerPhone: customerFormData.customerPhone.trim(),
+      customerEmail: customerFormData.customerEmail.trim(),
+      customerGST: customerFormData.customerGST.trim(),
+      customerAddress: customerFormData.customerAddress.trim(),
+      customerType: customerFormData.customerType || 'regular',
+    };
 
-    setShowCustomerModal(false);
+    try {
+      if (isEditing) {
+        const res = await api.put(`/customers/${customerFormData.id}`, payload);
+        const savedCustomer = res.data?.customer;
+        if (savedCustomer) {
+          setCustomers(prev => prev.map(c => (c.id === savedCustomer.id ? savedCustomer : c)));
+        } else {
+          await fetchAllCustomers();
+        }
+        showMessage('success', `✅ Updated customer ${payload.customerName}`);
+      } else {
+        const res = await api.post('/customers', payload);
+        const newCustomer = res.data?.customer;
+        if (newCustomer) {
+          setCustomers(prev => [newCustomer, ...prev]);
+        } else {
+          await fetchAllCustomers();
+        }
+        showMessage('success', `✅ Added customer ${payload.customerName}`);
+      }
+      setShowCustomerModal(false);
+    } catch (err) {
+      console.error('Error saving customer:', err);
+      showMessage('error', `❌ ${err.response?.data?.error || 'Failed to save customer'}`);
+    }
   };
 
-  const handleDeleteCustomer = (customer, e) => {
+  const handleDeleteCustomer = async (customer, e) => {
     e.stopPropagation();
     if (window.confirm(`Are you sure you want to delete customer "${customer.customerName}"?`)) {
-      setCustomers(customers.filter(c => c !== customer));
-      showMessage('success', `🗑️ Deleted customer ${customer.customerName}`);
+      try {
+        await api.delete(`/customers/${customer.id}`);
+        setCustomers(prev => prev.filter(c => c.id !== customer.id));
+        showMessage('success', `🗑️ Deleted customer ${customer.customerName}`);
+      } catch (err) {
+        console.error('Error deleting customer:', err);
+        showMessage('error', `❌ ${err.response?.data?.error || 'Failed to delete customer'}`);
+      }
     }
   };
 
@@ -292,14 +264,12 @@ const CustomerDetailsPage = () => {
         "Address": cust.customerAddress || 'N/A',
         "GST Number": cust.customerGST || 'N/A',
         "Type": cust.customerType === 'internal' ? 'Internal' : 'Regular',
-        "Vehicle Number": cust.vehicleNumber || 'N/A',
-        "Vehicle Name": cust.vehicleName || 'N/A',
         "Total Spent (₹)": cust.totalSpent || 0,
         "Bill Count": cust.billCount || 0,
         "Last Bill Date": formatDate(cust.lastBillDate)
       }));
 
-      const worksheet = XLSX.utils.json_to_sheet(dataToExport);
+      const worksheet = leftAlignWorksheet(XLSX.utils.json_to_sheet(dataToExport));
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, "Customers");
       XLSX.writeFile(workbook, `Customer_Details_Report_${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -323,14 +293,13 @@ const CustomerDetailsPage = () => {
       doc.setTextColor(100, 116, 139);
       doc.text(`Generated: ${new Date().toLocaleDateString('en-IN')} | Total Customers: ${filteredCustomers.length}`, 14, 28);
 
-      const tableColumn = ["S.No", "Customer Name", "Phone", "GST Number", "Type", "Vehicle No", "Total Spent", "Bills"];
+      const tableColumn = ["S.No", "Customer Name", "Phone", "GST Number", "Type", "Total Spent", "Bills"];
       const tableRows = filteredCustomers.map((cust, idx) => [
         idx + 1,
         cust.customerName || 'N/A',
         cust.customerPhone || 'N/A',
         cust.customerGST || '—',
         cust.customerType === 'internal' ? 'Internal' : 'Regular',
-        cust.vehicleNumber || '—',
         `INR ${(cust.totalSpent || 0).toFixed(2)}`,
         cust.billCount || 0
       ]);
@@ -342,9 +311,9 @@ const CustomerDetailsPage = () => {
           head: [tableColumn],
           body: tableRows,
           theme: 'striped',
-          headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
+          headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'left' },
           alternateRowStyles: { fillColor: [248, 250, 252] },
-          styles: { fontSize: 9, cellPadding: 3 }
+          styles: { fontSize: 9, cellPadding: 3, halign: 'left' }
         });
       } else if (typeof doc.autoTable === 'function') {
         doc.autoTable({
@@ -352,9 +321,9 @@ const CustomerDetailsPage = () => {
           head: [tableColumn],
           body: tableRows,
           theme: 'striped',
-          headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
+          headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'left' },
           alternateRowStyles: { fillColor: [248, 250, 252] },
-          styles: { fontSize: 9, cellPadding: 3 }
+          styles: { fontSize: 9, cellPadding: 3, halign: 'left' }
         });
       }
 
@@ -400,7 +369,6 @@ const CustomerDetailsPage = () => {
                   <th>Phone</th>
                   <th>GST Number</th>
                   <th>Type</th>
-                  <th>Vehicle No</th>
                   <th>Total Spent</th>
                   <th>Bills</th>
                 </tr>
@@ -413,7 +381,6 @@ const CustomerDetailsPage = () => {
                     <td>${cust.customerPhone || 'N/A'}</td>
                     <td>${cust.customerGST || '—'}</td>
                     <td>${cust.customerType === 'internal' ? 'Internal' : 'Regular'}</td>
-                    <td>${cust.vehicleNumber || '—'}</td>
                     <td>₹${(cust.totalSpent || 0).toFixed(2)}</td>
                     <td>${cust.billCount || 0}</td>
                   </tr>
@@ -694,7 +661,7 @@ const CustomerDetailsPage = () => {
             </label>
             <input
               type="text"
-              placeholder="Search by name, phone, email, GST, or vehicle..."
+              placeholder="Search by name, phone, email, or GST..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               style={styles.input}
@@ -729,7 +696,6 @@ const CustomerDetailsPage = () => {
                 <th style={styles.th}>Contact Info</th>
                 <th style={styles.th}>GST Number</th>
                 <th style={styles.th}>Type</th>
-                <th style={styles.th}>Vehicle Details</th>
                 <th style={{...styles.th, textAlign: 'right'}}>Total Spent</th>
                 <th style={{...styles.th, textAlign: 'center'}}>Bills</th>
                 <th style={styles.th}>Last Bill Date</th>
@@ -739,7 +705,7 @@ const CustomerDetailsPage = () => {
             <tbody>
               {currentCustomers.length === 0 ? (
                 <tr>
-                  <td colSpan="10" style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
+                  <td colSpan="9" style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
                     No customers found matching filters.
                   </td>
                 </tr>
@@ -800,24 +766,6 @@ const CustomerDetailsPage = () => {
                         <span style={customer.customerType === 'internal' ? styles.badgeInternal : styles.badgeRegular}>
                           {customer.customerType === 'internal' ? '🏢 Internal' : '👤 Regular'}
                         </span>
-                      </td>
-
-                      {/* Vehicle */}
-                      <td style={{...styles.td, minWidth: '140px'}}>
-                        {customer.vehicleNumber && (
-                          <div style={{ fontSize: '13px', color: '#f8fafc', fontFamily: 'monospace', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            <Car size={12} color="#a78bfa" />
-                            <span>{customer.vehicleNumber}</span>
-                          </div>
-                        )}
-                        {customer.vehicleName && (
-                          <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>
-                            {customer.vehicleName}
-                          </div>
-                        )}
-                        {!customer.vehicleNumber && !customer.vehicleName && (
-                          <span style={{ color: '#64748b' }}>—</span>
-                        )}
                       </td>
 
                       {/* Total Spent */}
@@ -1058,7 +1006,7 @@ const CustomerDetailsPage = () => {
                 />
               </div>
 
-              <div style={{ marginBottom: '14px' }}>
+              <div style={{ marginBottom: '24px' }}>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#94a3b8', marginBottom: '6px' }}>
                   Address
                 </label>
@@ -1069,34 +1017,6 @@ const CustomerDetailsPage = () => {
                   onChange={(e) => setCustomerFormData({...customerFormData, customerAddress: e.target.value})}
                   style={styles.input}
                 />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '24px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#94a3b8', marginBottom: '6px' }}>
-                    Vehicle Name / Model
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Hero Splendor"
-                    value={customerFormData.vehicleName}
-                    onChange={(e) => setCustomerFormData({...customerFormData, vehicleName: e.target.value})}
-                    style={styles.input}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#94a3b8', marginBottom: '6px' }}>
-                    Vehicle Reg Number
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. TN-01-AB-1234"
-                    value={customerFormData.vehicleNumber}
-                    onChange={(e) => setCustomerFormData({...customerFormData, vehicleNumber: e.target.value})}
-                    style={styles.input}
-                  />
-                </div>
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
@@ -1195,7 +1115,6 @@ const CustomerDetailsPage = () => {
                         <th style={styles.th}>#</th>
                         <th style={styles.th}>Bill Number</th>
                         <th style={styles.th}>Date</th>
-                        <th style={styles.th}>Vehicle</th>
                         <th style={{...styles.th, textAlign: 'right'}}>Total Amount</th>
                         <th style={styles.th}>Status</th>
                       </tr>
@@ -1206,9 +1125,6 @@ const CustomerDetailsPage = () => {
                           <td style={styles.td}>{index + 1}</td>
                           <td style={{...styles.td, fontWeight: '700', color: '#38bdf8'}}>{bill.billNumber || `#${bill.id}`}</td>
                           <td style={styles.td}>{formatDate(bill.createdAt)}</td>
-                          <td style={styles.td}>
-                            {bill.vehicle?.number || bill.vehicleNumber || '—'}
-                          </td>
                           <td style={{...styles.td, fontWeight: '700', color: '#34d399', textAlign: 'right'}}>
                             {formatCurrency(bill.summary?.total || bill.total || 0)}
                           </td>

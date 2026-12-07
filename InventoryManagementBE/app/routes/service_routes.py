@@ -1,5 +1,6 @@
 # app/routes/service_routes.py
-from flask import Blueprint, request, jsonify, session
+from flask import Blueprint, request, jsonify, session, current_app, send_from_directory
+from werkzeug.utils import secure_filename
 from app import db
 from app.models.service import Service, ServiceBillItem
 from app.models.billing import Bill
@@ -8,9 +9,26 @@ import logging
 import traceback
 import random
 import string
+import os
+import time
 
 service_bp = Blueprint('service', __name__, url_prefix='/api')
 logger = logging.getLogger(__name__)
+
+ALLOWED_ATTACHMENT_EXTENSIONS = {
+    'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp',
+    'doc', 'docx', 'xls', 'xlsx', 'csv', 'txt'
+}
+
+
+def _get_service_bills_upload_dir():
+    upload_dir = os.path.join(current_app.root_path, 'uploads', 'service_bills')
+    os.makedirs(upload_dir, exist_ok=True)
+    return upload_dir
+
+
+def _allowed_attachment(filename):
+    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_ATTACHMENT_EXTENSIONS
 
 # ==================== Service Management Routes ====================
 
@@ -430,6 +448,113 @@ def get_service_revenue():
 
 # ==================== Direct Service Bill Creation ====================
 
+@service_bp.route('/service-bills/upload-attachment', methods=['POST'])
+def upload_service_bill_attachment():
+    """Upload an attachment file for a service bill"""
+    try:
+        if 'file' not in request.files:
+            return jsonify({'error': 'No file provided'}), 400
+
+        file = request.files['file']
+        if not file or not file.filename:
+            return jsonify({'error': 'No file selected'}), 400
+
+        if not _allowed_attachment(file.filename):
+            return jsonify({'error': 'Unsupported file type. Allowed: PDF, Images, Word, Excel, CSV, TXT'}), 400
+
+        original_name = secure_filename(file.filename)
+        timestamp = int(time.time() * 1000)
+        filename = f"{timestamp}_{original_name}"
+
+        upload_dir = _get_service_bills_upload_dir()
+        file_path = os.path.join(upload_dir, filename)
+        file.save(file_path)
+
+        return jsonify({
+            'success': True,
+            'filename': filename,
+            'originalName': file.filename,
+            'attachmentPath': f"/api/service-bills/attachment/{filename}"
+        }), 200
+    except Exception as e:
+        logger.error(f"Error uploading service bill attachment: {str(e)}")
+        return jsonify({'error': 'Failed to upload attachment'}), 500
+
+
+@service_bp.route('/service-bills/attachment/<path:filename>', methods=['GET'])
+def get_service_bill_attachment(filename):
+    """Serve/download a service bill attachment"""
+    try:
+        upload_dir = _get_service_bills_upload_dir()
+        safe_name = os.path.basename(filename)
+        download_name = safe_name.split('_', 1)[-1] if '_' in safe_name else safe_name
+        return send_from_directory(
+            upload_dir,
+            safe_name,
+            as_attachment=False,
+            download_name=download_name
+        )
+    except Exception as e:
+        logger.error(f"Error serving service bill attachment: {str(e)}")
+        return jsonify({'error': 'Attachment not found'}), 404
+
+
+def _calculate_service_bill_totals(items_data, discount, discount_type):
+    """Validate service bill items and calculate subtotal, tax, and total."""
+    subtotal = 0.0
+    total_gst = 0.0
+    prepared_items = []
+
+    for item_data in items_data:
+        service_name = item_data.get('serviceName') or item_data.get('name')
+        if not service_name or not str(service_name).strip():
+            raise KeyError('serviceName')
+
+        quantity = int(item_data.get('quantity', 1))
+        price = float(item_data.get('price', 0))
+        gst_rate = float(item_data.get('gstRate', item_data.get('gst_rate', 0)) or 0)
+
+        gst_amount = (price * gst_rate / 100.0) * quantity
+        item_total = (price * quantity) + gst_amount
+
+        subtotal += price * quantity
+        total_gst += gst_amount
+
+        prepared_items.append({
+            'service_id': item_data.get('serviceId', item_data.get('service_id')),
+            'service_name': str(service_name).strip(),
+            'service_description': item_data.get('serviceDescription', item_data.get('description', '')),
+            'entry_type': item_data.get('entryType', 'service'),
+            'product_model': item_data.get('model', ''),
+            'product_type': item_data.get('type', ''),
+            'warranty': str(item_data.get('warranty', item_data.get('watts', '')) or ''),
+            'buy_price': float(item_data.get('buyPrice', 0) or 0),
+            'price': price,
+            'quantity': quantity,
+            'gst_rate': gst_rate,
+            'gst_amount': gst_amount,
+            'total': item_total,
+        })
+
+    discount_amount = 0.0
+    if discount > 0:
+        if discount_type == 'percentage':
+            discount_amount = (subtotal * discount) / 100.0
+        else:
+            discount_amount = min(discount, subtotal)
+
+    total = max(0.0, subtotal + total_gst - discount_amount)
+    return prepared_items, subtotal, total_gst, total
+
+
+def _resolve_payment_status(paid_amount, total):
+    if total > 0 and paid_amount >= total:
+        return 'paid'
+    if paid_amount > 0:
+        return 'partial'
+    return 'pending'
+
+
 @service_bp.route('/service-bills', methods=['POST'])
 def create_service_bill():
     """Create a service bill directly without going through billing_routes"""
@@ -454,30 +579,13 @@ def create_service_bill():
         random_part = ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
         bill_number = f"HPS-SV-{year}{month}{day}-{random_part}"
         
-        # Calculate totals
-        subtotal = 0
-        total_gst = 0
-        
-        for item in data['items']:
-            quantity = int(item.get('quantity', 1))
-            price = float(item.get('price', 0))
-            gst_rate = float(item.get('gstRate', item.get('gst_rate', 0)))  # Handle both field names
-            
-            subtotal += price * quantity
-            total_gst += (price * gst_rate / 100) * quantity
-        
-        # Apply discount
-        discount = float(data.get('discount', 0))
+        discount = float(data.get('discount', 0) or 0)
         discount_type = data.get('discountType', 'percentage')
-        
-        discount_amount = 0
-        if discount > 0:
-            if discount_type == 'percentage':
-                discount_amount = (subtotal * discount) / 100
-            else:
-                discount_amount = min(discount, subtotal)
-        
-        total = subtotal + total_gst - discount_amount
+        paid_amount = float(data.get('paidAmount', 0) or 0)
+
+        prepared_items, subtotal, total_gst, total = _calculate_service_bill_totals(
+            data['items'], discount, discount_type
+        )
         
         # Create new bill
         bill = Bill(
@@ -490,48 +598,20 @@ def create_service_bill():
             customer_type=data.get('customerType', 'regular'),
             discount=discount,
             discount_type=discount_type,
-            paid_amount=float(data.get('paidAmount', 0)),
+            paid_amount=paid_amount,
             payment_method=data.get('paymentMethod', 'cash'),
+            payment_status=_resolve_payment_status(paid_amount, total),
             total=total,
             subtotal=subtotal,
-            tax=total_gst
+            tax=total_gst,
+            attachment=data.get('attachment') or None
         )
         
         db.session.add(bill)
         db.session.flush()  # Get bill ID without committing
         
-        # Process service items
-        items_data = data.get('items', [])
-        
-        for item_data in items_data:
-            # Validate service item fields
-            if not item_data.get('serviceName'):
-                return jsonify({'error': 'Service name is required for service items'}), 400
-            
-            quantity = int(item_data.get('quantity', 1))
-            price = float(item_data.get('price', 0))
-            gst_rate = float(item_data.get('gstRate', item_data.get('gst_rate', 0)))
-            
-            # Calculate GST and total
-            gst_amount = (price * gst_rate / 100) * quantity
-            item_total = (price * quantity) + gst_amount
-            
-            # Create service bill item
-            service_item = ServiceBillItem(
-                bill_id=bill.id,
-                service_name=item_data['serviceName'],
-                service_description=item_data.get('serviceDescription', item_data.get('description', '')),
-                price=price,
-                quantity=quantity,
-                gst_rate=gst_rate,
-                gst_amount=gst_amount,
-                total=item_total
-            )
-            
-            # If service_id is provided, link it
-            if item_data.get('serviceId') or item_data.get('service_id'):
-                service_item.service_id = item_data.get('serviceId', item_data.get('service_id'))
-            
+        for item_vals in prepared_items:
+            service_item = ServiceBillItem(bill_id=bill.id, **item_vals)
             db.session.add(service_item)
         
         db.session.commit()
@@ -591,6 +671,7 @@ def get_service_bill(bill_id):
                 'paidAmount': bill.paid_amount,
                 'paymentMethod': bill.payment_method,
                 'paymentStatus': bill.payment_status,
+                'attachment': bill.attachment,
                 'createdAt': (bill.created_at.isoformat() + 'Z') if bill.created_at else None
             },
             'items': [item.to_dict() for item in items]
@@ -644,7 +725,9 @@ def get_all_service_bills():
                 'customerPhone': bill.customer_phone,
                 'total': bill.total,
                 'paidAmount': bill.paid_amount,
+                'paymentMethod': bill.payment_method,
                 'paymentStatus': bill.payment_status,
+                'attachment': bill.attachment,
                 'createdAt': (bill.created_at.isoformat() + 'Z') if bill.created_at else None
             } for bill in paginated_bills.items],
             'total': paginated_bills.total,
@@ -686,6 +769,7 @@ def get_service_bill_by_number(bill_number):
                 'paidAmount': bill.paid_amount,
                 'paymentMethod': bill.payment_method,
                 'paymentStatus': bill.payment_status,
+                'attachment': bill.attachment,
                 'createdAt': (bill.created_at.isoformat() + 'Z') if bill.created_at else None
             },
             'items': [item.to_dict() for item in items]
@@ -694,6 +778,95 @@ def get_service_bill_by_number(bill_number):
     except Exception as e:
         logger.error(f"Error fetching service bill by number: {str(e)}")
         return jsonify({'error': 'Failed to fetch service bill'}), 500
+
+
+@service_bp.route('/service-bills/<int:bill_id>', methods=['PUT'])
+def update_service_bill(bill_id):
+    """Update an existing service bill and its service/item rows"""
+    try:
+        bill = Bill.query.get(bill_id)
+        if not bill:
+            return jsonify({'error': 'Service bill not found'}), 404
+
+        data = request.get_json() or {}
+
+        if not data.get('customerName') or not str(data.get('customerName')).strip():
+            return jsonify({'error': 'Customer name is required'}), 400
+
+        items_data = data.get('items', [])
+        if not items_data:
+            return jsonify({'error': 'At least one service or item is required'}), 400
+
+        discount = float(data.get('discount', bill.discount or 0) or 0)
+        discount_type = data.get('discountType', bill.discount_type or 'percentage')
+        paid_amount = float(data.get('paidAmount', bill.paid_amount or 0) or 0)
+
+        prepared_items, subtotal, total_gst, total = _calculate_service_bill_totals(
+            items_data, discount, discount_type
+        )
+
+        bill.customer_name = str(data['customerName']).strip()
+        bill.customer_phone = data.get('customerPhone', '')
+        bill.customer_email = data.get('customerEmail', '')
+        bill.customer_gst = data.get('customerGST', '')
+        bill.customer_address = data.get('customerAddress', '')
+        bill.customer_type = data.get('customerType', bill.customer_type or 'regular')
+        bill.discount = discount
+        bill.discount_type = discount_type
+        bill.paid_amount = paid_amount
+        bill.payment_method = data.get('paymentMethod', bill.payment_method or 'cash')
+        bill.payment_status = _resolve_payment_status(paid_amount, total)
+        bill.subtotal = subtotal
+        bill.tax = total_gst
+        bill.total = total
+        if 'attachment' in data:
+            bill.attachment = data.get('attachment') or None
+        bill.updated_at = datetime.utcnow()
+
+        ServiceBillItem.query.filter_by(bill_id=bill.id).delete()
+        for item_vals in prepared_items:
+            service_item = ServiceBillItem(bill_id=bill.id, **item_vals)
+            db.session.add(service_item)
+
+        db.session.commit()
+
+        updated_items = ServiceBillItem.query.filter_by(bill_id=bill.id).all()
+        return jsonify({
+            'success': True,
+            'message': 'Service bill updated successfully',
+            'bill': {
+                'id': bill.id,
+                'billNumber': bill.bill_number,
+                'customerName': bill.customer_name,
+                'customerPhone': bill.customer_phone,
+                'customerEmail': bill.customer_email,
+                'customerGST': bill.customer_gst,
+                'customerAddress': bill.customer_address,
+                'customerType': bill.customer_type,
+                'subtotal': bill.subtotal,
+                'discount': bill.discount,
+                'discountType': bill.discount_type,
+                'tax': bill.tax,
+                'total': bill.total,
+                'paidAmount': bill.paid_amount,
+                'paymentMethod': bill.payment_method,
+                'paymentStatus': bill.payment_status,
+                'attachment': bill.attachment,
+                'createdAt': (bill.created_at.isoformat() + 'Z') if bill.created_at else None
+            },
+            'items': [item.to_dict() for item in updated_items]
+        }), 200
+    except KeyError as e:
+        db.session.rollback()
+        return jsonify({'error': f'Missing required field: {str(e)}'}), 400
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'error': f'Invalid numeric value: {str(e)}'}), 400
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error updating service bill: {str(e)}")
+        traceback.print_exc()
+        return jsonify({'error': 'Failed to update service bill'}), 500
 
 
 @service_bp.route('/service-bills/<int:bill_id>', methods=['DELETE'])
